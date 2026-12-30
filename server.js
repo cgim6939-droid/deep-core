@@ -85,6 +85,7 @@ function tooMany(key) {
 
 async function handleApi(req, res, p) {
   try {
+    if (p === '/api/health') return send(res, 200, { ok: true, game: 'deep-core' });
     if (p === '/api/register' && req.method === 'POST') {
       const { user, password } = await readBody(req);
       if (typeof user !== 'string' || !NAME_RE.test(user)) return send(res, 400, { error: '아이디는 2~16자의 한글, 영문, 숫자, _ 만 쓸 수 있어요' });

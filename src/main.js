@@ -12,7 +12,7 @@ import { Effects } from './effects.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { GameState, UPG } from './state.js';
-import { Storage } from './storage.js';
+import { Storage, checkServer } from './storage.js';
 import { makeComposer, Sky, Scenery, Dust } from './graphics.js';
 import { ViewModel } from './viewmodel.js';
 
@@ -198,7 +198,14 @@ async function showPlayBox(msg = '') {
 }
 
 (async () => {
-  if (Storage.token && await Storage.verify()) showPlayBox();
+  const ok = await checkServer();
+  if (!ok) {
+    // 게임 서버 없이 열렸으면 로그인은 막고 게스트만 허용
+    $('auth-err').textContent = '지금은 로그인할 수 없어요: start.bat 으로 실행해야 계정 기능이 켜져요. (게스트로는 플레이 가능)';
+    $('btn-auth').disabled = true;
+    $('tab-login').disabled = $('tab-register').disabled = true;
+  }
+  if (ok && Storage.token && await Storage.verify()) showPlayBox();
   else showAuth();
   $('fade').style.opacity = 0;
 })();

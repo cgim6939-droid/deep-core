@@ -22,9 +22,22 @@ async function api(path, { method = 'GET', body, token } = {}) {
   } catch {
     throw new Error('서버에 연결할 수 없어요. start.bat 으로 실행했는지 확인해 주세요.');
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  // 응답이 JSON 이 아니면 딥 코어 서버가 아닌 곳(Live Server, 다른 게임 서버 등)에서 열린 것
+  if (!data) throw new Error(NOT_GAME_SERVER);
   if (!res.ok) throw new Error(data.error || `요청 실패 (${res.status})`);
   return data;
+}
+
+const NOT_GAME_SERVER = '딥 코어 게임 서버로 열리지 않았어요. 폴더의 start.bat 을 실행해서 열린 주소로 들어와 주세요.';
+
+// 로그인 기능을 쓸 수 있는 서버인지 확인
+export async function checkServer() {
+  try {
+    const r = await fetch('/api/health', { cache: 'no-store' });
+    const d = await r.json();
+    return d && d.game === 'deep-core';
+  } catch { return false; }
 }
 
 export const Storage = {
