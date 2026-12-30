@@ -104,6 +104,14 @@
     -webkit-background-clip: text; background-clip: text; color: transparent; animation: rainbow 1.2s linear infinite; text-shadow: none;
     filter: drop-shadow(0 0 14px rgba(255,120,200,0.8)); }
   @keyframes rainbow { to { background-position: 200% 0; } }
+  #feed { position: fixed; right: 18px; top: 92px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; z-index: 5; }
+  .feeditem { padding: 8px 14px; border-radius: 10px; background: rgba(12,8,6,0.82); border: 1px solid var(--rc); font-size: 14px;
+    box-shadow: 0 0 16px color-mix(in srgb, var(--rc) 35%, transparent); animation: feedin .35s ease-out; transition: opacity .6s; white-space: nowrap; }
+  .feeditem b { color: var(--gold); }
+  .feeditem .fo { color: var(--rc); font-weight: 900; text-shadow: 0 0 8px var(--rc); }
+  .feeditem.r5 .fo { color: #ff9ae0; }
+  .feeditem.out { opacity: 0; }
+  @keyframes feedin { from { transform: translateX(30px); opacity: 0; } }
   #rareflash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
   #rareflash.on { animation: rflash .9s ease-out; }
   @keyframes rflash { 0% { opacity: 0.55; } 100% { opacity: 0; } }
@@ -380,6 +388,7 @@
   <div id="topright"><div id="gold">0 G</div><div id="day">1일차</div><div id="autosave">💾 자동 저장됨</div></div>
   <div id="rarebanner"><div class="rb-rar"></div><div class="rb-name"></div><div class="rb-sub"></div></div>
   <div id="nearrare"></div>
+  <div id="feed"></div>
   <div id="crosshair"></div>
   <div id="minering" class="hidden"></div>
   <div id="target"></div>

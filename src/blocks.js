@@ -5,14 +5,14 @@ export const B = {
   COAL: 10, COPPER: 11, IRON: 12, GOLD: 13, DIAMOND: 14, CRYSTAL: 15,
   LAVA: 16, COBBLE: 17, BARRIER: 18,
   LADDER: 20, TORCH: 21,
-  SILVER: 22, EMERALD: 23, RUBY: 24, STARCORE: 25,
+  SILVER: 22, EMERALD: 23, RUBY: 24, STARCORE: 25, MINEWALL: 26,
 };
 
 // 텍스처 아틀라스 칸 번호
 export const TILE = {
   GRASS_TOP: 0, GRASS_SIDE: 1, DIRT: 2, STONE: 3, DEEP: 4, CRYSTAL_ROCK: 5, HOT_ROCK: 6, BEDROCK: 7,
   PLANK: 8, COAL: 9, COPPER: 10, IRON: 11, GOLD: 12, DIAMOND: 13, CRYSTAL: 14, COBBLE: 15,
-  SILVER: 16, EMERALD: 17, RUBY: 18, STARCORE: 19,
+  SILVER: 16, EMERALD: 17, RUBY: 18, STARCORE: 19, MINEWALL: 20,
 };
 
 // 광석 등급: 0 일반 · 1 고급 · 2 희귀 · 3 영웅 · 4 전설 · 5 신화
@@ -58,6 +58,8 @@ def(B.PLANK, { name: '나무 바닥', hardness: Infinity, tiles: [TILE.PLANK], c
 def(B.TURF, { name: '마을 잔디', hardness: Infinity, tiles: [TILE.GRASS_SIDE, TILE.GRASS_TOP, TILE.DIRT], color: '#5aa33f' });
 def(B.COBBLE, { name: '돌길', hardness: Infinity, tiles: [TILE.COBBLE], color: '#8a8580' });
 def(B.BARRIER, { name: '건물', hardness: Infinity, color: '#888' });
+// 갱도 입구와 통로는 나무 버팀목으로 보강돼 있어 캘 수 없다 (생김새로 바로 구분)
+def(B.MINEWALL, { name: '보강된 갱도 벽', hardness: Infinity, tiles: [TILE.MINEWALL], color: '#6a5a48' });
 def(B.COAL, { name: '석탄', hardness: 1, time: 0.6, tiles: [TILE.COAL], drop: 'coal', color: '#2e2e2e' });
 def(B.COPPER, { name: '구리', hardness: 2, time: 0.9, tiles: [TILE.COPPER], drop: 'copper', color: '#e8925a' });
 def(B.IRON, { name: '철', hardness: 2, time: 1.1, tiles: [TILE.IRON], drop: 'iron', color: '#d9c2aa' });

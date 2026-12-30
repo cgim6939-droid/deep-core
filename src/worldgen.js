@@ -1,10 +1,10 @@
 // 월드 지형 생성 (three.js 없이 동작하는 순수 로직)
 import { B } from './blocks.js';
 import { makeNoise3, hash3 } from './noise.js';
-import { WX, WY, WZ, SURF, VILLAGE_Z, MINE, COVE, BLOCKERS, worldHeight, isPath } from './layout.js';
+import { WX, WY, WZ, SURF, VILLAGE_Z, VILLAGE_X, MINE, COVE, BLOCKERS, worldHeight, isPath, isVillage } from './layout.js';
 
 export { WX, WY, WZ, SURF, VILLAGE_Z };
-export const WORLD_VERSION = 2;
+export const WORLD_VERSION = 3; // 3: 맵 64×64, 보강된 갱도 벽
 
 export const idx = (x, y, z) => x + WX * (z + WZ * y);
 
@@ -23,18 +23,18 @@ export function strataName(depth) {
 
 // 광석 규칙 (희귀한 것부터 검사). th 가 낮을수록 많이 나온다.
 const ORE_RULES = [
-  { id: B.DIAMOND, d0: 185, d1: 238, f: 0.3, th: 0.63, off: 500 },
-  { id: B.RUBY, d0: 168, d1: 238, f: 0.28, th: 0.59, off: 450 },
-  { id: B.EMERALD, d0: 125, d1: 235, f: 0.26, th: 0.56, off: 650 },
-  { id: B.CRYSTAL, d0: 108, d1: 192, f: 0.22, th: 0.5, off: 300 },
-  { id: B.GOLD, d0: 85, d1: 230, f: 0.25, th: 0.53, off: 400 },
+  { id: B.DIAMOND, d0: 185, d1: 238, f: 0.3, th: 0.73, off: 500 },
+  { id: B.RUBY, d0: 168, d1: 238, f: 0.28, th: 0.68, off: 450 },
+  { id: B.EMERALD, d0: 125, d1: 235, f: 0.26, th: 0.665, off: 650 },
+  { id: B.CRYSTAL, d0: 108, d1: 192, f: 0.22, th: 0.55, off: 300 },
+  { id: B.GOLD, d0: 85, d1: 230, f: 0.25, th: 0.57, off: 400 },
   { id: B.SILVER, d0: 50, d1: 200, f: 0.24, th: 0.5, off: 700 },
   { id: B.IRON, d0: 14, d1: 185, f: 0.2, th: 0.38, off: 200 },
   { id: B.COPPER, d0: 6, d1: 130, f: 0.2, th: 0.4, off: 100 },
   { id: B.COAL, d0: 2, d1: 90, f: 0.18, th: 0.38, off: 0 },
 ];
 // 별의 심장: 가장 깊은 열암층에 한 칸씩 드물게 박혀 있다
-const STARCORE = { d0: 205, chance: 0.0006 };
+const STARCORE = { d0: 205, chance: 0.0001 };
 
 // 맵 테두리 칸 (캘 수 없음)
 export const isEdge = (x, z) => x === 0 || z === 0 || x === WX - 1 || z === WZ - 1;
@@ -55,7 +55,7 @@ export function generate(seed, shallow = false) {
     for (let x = 0; x < WX; x++) {
       const h = heights[x + WX * z];
       const edge = isEdge(x, z);
-      const village = z < VILLAGE_Z;
+      const village = isVillage(x, z);
 
       // 지표 위: 산
       for (let k = 0; k < h; k++) {
@@ -87,7 +87,7 @@ export function generate(seed, shallow = false) {
           else id = d < 196 && hn > 0.1 ? B.CRYSTAL_ROCK : B.HOT_ROCK;
 
           // 동굴: 두 노이즈가 동시에 0 근처인 곳 = 굽이치는 터널, 큰 공동은 별도 노이즈
-          const nearVillage = z < VILLAGE_Z + 3 && d < 14;
+          const nearVillage = z < VILLAGE_Z + 3 && x < VILLAGE_X + 3 && d < 14;
           if (d > 6 && !nearVillage && !edge) {
             const a = cave1(x * 0.06, y * 0.09, z * 0.06);
             const b = cave2(x * 0.06, y * 0.09, z * 0.06);
@@ -154,11 +154,31 @@ function carveMine(data) {
   }
   // 작업실
   const fy = SURF - stairs; // 바닥 위 첫 칸 (마지막 계단과 같은 높이)
-  const cz0 = flatEnd + stairs, cz1 = WZ - 2;
+  const cz0 = flatEnd + stairs, cz1 = Math.min(WZ - 2, cz0 + 12);
   for (let z = cz0; z <= cz1; z++) for (let x = x0 - 2; x <= x1 + 2; x++) {
     for (let y = fy; y <= fy + 3; y++) set(x, y, z, B.AIR);
     set(x, fy - 1, z, B.PLANK);
   }
+  // 입구와 통로(수평 갱도·계단)는 버팀목으로 보강: 둘러싼 벽·천장을 캘 수 없는 벽으로 바꾼다.
+  // 작업실 벽은 그대로 두어 거기서부터 파 들어간다.
+  const inside = (x, z) => x > 0 && z > 0 && x < WX - 1 && z < WZ - 1;
+  const reinforce = (x, y, z) => {
+    if (!inside(x, z) || y <= 0 || z < face) return; // 앞마당 바닥은 건드리지 않는다
+    const i = idx(x, y, z), id = data[i];
+    if (id === B.AIR || id === B.PLANK || id === B.TORCH || id === B.LADDER || id === B.MINEWALL) return;
+    data[i] = B.MINEWALL;
+  };
+  const wrap = (x, y, z) => {
+    for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) reinforce(x + dx, y + dy, z + dz);
+  };
+  for (let z = face; z <= flatEnd; z++) for (let x = x0; x <= x1; x++) for (let y = SURF; y <= SURF + 2; y++) wrap(x, y, z);
+  for (let k = 0; k < stairs - 1; k++) {
+    const z = flatEnd + 1 + k;
+    for (let x = x0; x <= x1; x++) for (let y = SURF - 1 - k; y <= SURF + 2 - k; y++) wrap(x, y, z);
+  }
+  // 입구 둘레 (절벽 면)
+  for (let x = x0 - 2; x <= x1 + 2; x++) for (let y = SURF; y <= SURF + 4; y++) reinforce(x, y, face);
+
   // 갱도 벽 횃불 [index, nx, ny, nz]
   const torches = [];
   const torch = (x, y, z, nx) => { data[idx(x, y, z)] = B.TORCH; torches.push([idx(x, y, z), nx, 0, 0]); };

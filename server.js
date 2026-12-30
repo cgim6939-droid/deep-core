@@ -32,7 +32,8 @@ const writeJson = (file, data) => {
 const USERS = path.join(DATA, 'users.json');
 const SESSIONS = path.join(DATA, 'sessions.json');
 const users = readJson(USERS, {});       // 아이디 → { salt, hash, created }
-const sessions = readJson(SESSIONS, {}); // 토큰 → { user, created }
+const sessions = readJson(SESSIONS, {});
+const feedList = []; let feedId = 0; // 희귀 광석 소식 (메모리에만) // 토큰 → { user, created }
 
 const saveFile = user => path.join(SAVES, `${Buffer.from(user).toString('hex')}.json`);
 
@@ -52,6 +53,14 @@ const fileStore = {
   async getSave(name) { return readJson(saveFile(name), null); },
   async putSave(name, save) { writeJson(saveFile(name), save); },
   async delSave(name) { fs.rmSync(saveFile(name), { force: true }); },
+  async addFeed(name, ore, t) {
+    feedList.push({ id: ++feedId, user: name, ore, t });
+    while (feedList.length > 100) feedList.shift();
+  },
+  async feed(n) {
+    const since = Date.now() - 600000;
+    return feedList.filter(e => e.t > since).slice(-n).reverse();
+  },
   async leaderboard(n) {
     const rows = [];
     for (const f of fs.existsSync(SAVES) ? fs.readdirSync(SAVES) : []) {

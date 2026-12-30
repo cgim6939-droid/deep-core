@@ -1,10 +1,13 @@
 // 마을·광산 배치 (지형 생성과 마을 장식이 함께 쓴다, three.js 없음)
 import { makeNoise3 } from './noise.js';
 
-export const WX = 48, WZ = 48, WY = 272;
+export const WX = 64, WZ = 64, WY = 272;   // 땅속을 넓게 (예전 48×48)
 export const SURF = 240;          // 지표면 높이: 플레이어는 y = SURF 위에 선다
 export const VILLAGE_Z = 22;      // z < VILLAGE_Z 는 마을
 export const MOUNT_Z = 21;        // 산이 솟기 시작하는 곳
+export const VILLAGE_X = 48;      // 마을은 x < 48 (오른쪽은 산이 감싼다)
+export const MOUNT_X = 50;        // 오른쪽 산이 솟기 시작하는 곳
+export const isVillage = (x, z) => z < VILLAGE_Z && x < VILLAGE_X;
 export const MAX_H = 28;          // 산 최고 높이 (SURF 위)
 
 // 광산: 산 절벽에 뚫린 수평 갱도 → 내려가는 계단 → 지하 작업실
@@ -41,7 +44,8 @@ const tn1 = makeNoise3(777), tn2 = makeNoise3(778), tn3 = makeNoise3(779);
 
 // 산 높이 (지표면 위로 몇 칸). 월드 안팎에서 같은 식을 써서 맵 밖 풍경과 이어진다.
 export function mountainHeight(x, z) {
-  const t = smooth((z - MOUNT_Z) / 12);
+  // 뒷산(z) + 마을 오른쪽을 감싸는 산(x)
+  const t = Math.max(smooth((z - MOUNT_Z) / 12), smooth((x - MOUNT_X) / 10));
   if (t <= 0) return 0;
   const n = tn1(x * 0.045, 0.5, z * 0.045);
   const m = tn2(x * 0.13, 1.5, z * 0.13);
@@ -58,7 +62,7 @@ export function inWorld(x, z) { return x >= 0 && z >= 0 && x < WX && z < WZ; }
 
 // 월드 안의 지표 높이
 export function worldHeight(x, z) {
-  if (z < MOUNT_Z) return 0;
+  if (z < MOUNT_Z && x < MOUNT_X) return 0;
   const inCove = x >= COVE.x0 && x <= COVE.x1 && z < MINE.face;
   if (inCove) return 0;
   let h = mountainHeight(x, z);

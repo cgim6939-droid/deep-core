@@ -155,6 +155,15 @@ export const Storage = {
     }
   },
 
+  // 희귀 광석 소식: 알리기 / 받아 오기
+  announce(ore) {
+    if (this.isGuest) return;
+    api('/api/feed', { method: 'POST', token: this.token, body: { ore } }).catch(() => {});
+  },
+  async feed() {
+    return api('/api/feed');
+  },
+
   // 골드 / 최고 깊이 순위
   async leaderboard() {
     return api('/api/leaderboard');

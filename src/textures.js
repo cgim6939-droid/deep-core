@@ -158,6 +158,20 @@ export function makeAtlas(seed = 7) {
     }
   });
 
+  // 보강된 갱도 벽: 짙은 석벽 + 굵은 나무 버팀목 + 쇠못 (캘 수 없음)
+  tile(TILE.MINEWALL, put => {
+    fill(put, '#3e3a36', 0.05);
+    const bricks = [[0, 0, 8, 4], [8, 0, 8, 4], [4, 4, 8, 4], [0, 4, 4, 4], [12, 4, 4, 4], [0, 8, 8, 4], [8, 8, 8, 4], [4, 12, 8, 4], [0, 12, 4, 4], [12, 12, 4, 4]];
+    for (const [sx, sy, w, h] of bricks) {
+      const base = hex(['#6b655e', '#5f5a54', '#736c64'][ri(3)]);
+      for (let y = sy + 1; y < sy + h; y++) for (let x = sx + 1; x < sx + w; x++) put(x, y, rgb(base, 0.9 + rng() * 0.15 - (y === sy + h - 1 ? 0.15 : 0)));
+    }
+    // 가로·세로 버팀목
+    for (let x = 0; x < 16; x++) for (const y of [6, 7, 8, 9]) put(x, y, rgb(hex('#8a5f34'), (y === 6 ? 1.15 : y === 9 ? 0.7 : 1) * (0.92 + rng() * 0.12)));
+    for (let y = 0; y < 16; y++) for (const x of [0, 1, 14, 15]) put(x, y, rgb(hex('#7a5230'), (x === 0 || x === 14 ? 1.12 : 0.75) * (0.92 + rng() * 0.12)));
+    for (const [x, y] of [[1, 7], [14, 7], [1, 2], [14, 2], [1, 13], [14, 13]]) put(x, y, '#c9c4b8');
+  });
+
   // 블록 가장자리 음영: 위·왼쪽은 밝게, 아래·오른쪽은 어둡게 → 블록 경계가 또렷해진다
   const bevel = (t, k) => {
     const ox = (t % ATLAS_COLS) * T, oy = Math.floor(t / ATLAS_COLS) * T;
@@ -175,7 +189,7 @@ export function makeAtlas(seed = 7) {
     }
     ctx.putImageData(img, ox, oy);
   };
-  for (const t of [TILE.STONE, TILE.DEEP, TILE.CRYSTAL_ROCK, TILE.HOT_ROCK, TILE.BEDROCK, TILE.COAL, TILE.COPPER, TILE.IRON, TILE.GOLD, TILE.DIAMOND, TILE.CRYSTAL, TILE.SILVER, TILE.EMERALD, TILE.RUBY]) bevel(t, 1);
+  for (const t of [TILE.STONE, TILE.DEEP, TILE.CRYSTAL_ROCK, TILE.HOT_ROCK, TILE.BEDROCK, TILE.COAL, TILE.COPPER, TILE.IRON, TILE.GOLD, TILE.DIAMOND, TILE.CRYSTAL, TILE.SILVER, TILE.EMERALD, TILE.RUBY, TILE.MINEWALL]) bevel(t, 1);
   for (const t of [TILE.DIRT, TILE.PLANK, TILE.GRASS_TOP, TILE.GRASS_SIDE]) bevel(t, 0.45);
 
   return toTexture(cv);

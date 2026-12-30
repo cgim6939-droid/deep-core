@@ -378,7 +378,7 @@ async function startGame(fresh) {
   ui.show('hud', true);
   if (state.map === 1) setMode('fish');
   lock();
-  if (remade) ui.toast('마을 뒤에 산이 생겨 지형을 새로 만들었어요. 골드·강화·광석은 그대로예요!', 'gold', 6000);
+  if (remade) ui.toast('광산이 더 넓어져서 지형을 새로 만들었어요. 골드·곡괭이·광석은 그대로예요!', 'gold', 6000);
   else if (state.map !== 1) ui.toast(!fresh && saved ? `${state.day}일차, 다시 광산으로!` : '할아버지의 산골 마을에 도착했다. 광산 입구는 뒷산 절벽에 있다.', 'info', 4500);
   if (fresh) setTimeout(() => ui.toast('1~0 키로 아이템을 고르고, 사다리·횃불은 들고 우클릭으로 설치해요', 'info', 5000), 2000);
 }
@@ -723,6 +723,7 @@ function breakBlock(def) {
       effects.kick(0.04 + ore.rarity * 0.025);
       sound.rare(ore.rarity);
       rareBanner(ore, first);
+      if (ore.rarity >= 3) Storage.announce(def.drop); // 서버 전체에 소식
     } else if (first) {
       sound.discover();
       effects.burst(x + 0.5, y + 0.5, z + 0.5, ore.color, 40, 5);
@@ -796,6 +797,48 @@ function updateGlints(dt) {
 }
 function tickNearRare(dt) {
   if (nearRareT > 0 && (nearRareT -= dt) <= 0) { nearRareBest = 0; $('nearrare').classList.remove('on'); }
+}
+
+// ---------- 서버 소식: 다른 광부가 희귀 광석을 캤을 때 ----------
+let feedSeen = -1, feedBusy = false;
+async function pollFeed() {
+  if (!playing || feedBusy || Storage.isGuest) return;
+  feedBusy = true;
+  try {
+    const { events, now } = await Storage.feed();
+    const fresh = events.filter(e => e.id > feedSeen).reverse();
+    // 처음 받아 올 때는 최근 30초 소식만 보여 준다
+    for (const e of fresh) {
+      if (feedSeen >= 0 || now - e.t < 30000) {
+        if (e.user !== Storage.user) showFeed(e);
+      }
+    }
+    for (const e of events) feedSeen = Math.max(feedSeen, e.id);
+    if (feedSeen < 0) feedSeen = 0;
+  } catch { /* 서버가 안 되면 조용히 넘어간다 */ }
+  feedBusy = false;
+}
+setInterval(pollFeed, 8000);
+function showFeed(e) {
+  const ore = ORES[e.ore];
+  if (!ore) return;
+  const r = RARITY[ore.rarity];
+  const box = $('feed');
+  const d = document.createElement('div');
+  d.className = `feeditem r${ore.rarity}`;
+  d.style.setProperty('--rc', r.color);
+  const name = document.createElement('b');
+  name.textContent = e.user;
+  d.append('📢 ', name, `님이 `);
+  const o = document.createElement('span');
+  o.className = 'fo';
+  o.textContent = `${r.name} ${ore.name}`;
+  d.append(o, '을(를) 캤습니다!');
+  box.prepend(d);
+  while (box.children.length > 3) box.lastChild.remove();
+  sound.shimmer(ore.rarity);
+  setTimeout(() => d.classList.add('out'), 7000);
+  setTimeout(() => d.remove(), 7600);
 }
 
 // 낚시: 잡았을 때
