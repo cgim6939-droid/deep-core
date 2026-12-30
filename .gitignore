@@ -1,0 +1,7 @@
+# 계정·저장 데이터 (비밀번호 해시 포함) — 절대 올리지 않음
+data/
+node_modules/
+.claude/
+*.log
+.DS_Store
+Thumbs.db
