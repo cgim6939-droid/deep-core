@@ -496,7 +496,8 @@ document.addEventListener('keydown', e => {
   if (e.code === 'KeyE' && !e.repeat) {
     if (panel) closePanel();
     else if (locked && mode === 'fish') {
-      if (fishing.busy()) ui.toast('낚시 중에는 어시장에 갈 수 없어요 (우클릭: 찌 거두기)', 'bad', 1600);
+      if (fishing.cardOpen && fishing.phase === 'idle') { fishing.closeCard(); openPanel('fish'); }
+      else if (fishing.busy()) ui.toast('낚시 중에는 어시장에 갈 수 없어요 (우클릭: 찌 거두기)', 'bad', 1600);
       else openPanel('fish');
     } else if (locked && nearSpot) openPanel(nearSpot.id);
     return;
@@ -643,7 +644,8 @@ function aim() {
   wallHit = wall && wall.id === B.BARRIER && (!hit || wall.dist < hit.dist) ? wall : null;
   if (wallHit) hit = null;
   const tool = heldTool();
-  hitBad = !!wallHit || (!!hit && hit.id !== B.LADDER && hit.id !== B.TORCH && (BLOCKS[hit.id].hardness > tool.power || isEdge(hit.x, hit.z)));
+  // 사다리·횃불을 들고 있을 땐 캐는 게 아니라 설치하는 것이므로 빨간 표시를 하지 않는다
+  hitBad = !!wallHit || (sel !== 1 && sel !== 2 && !!hit && hit.id !== B.LADDER && hit.id !== B.TORCH && (BLOCKS[hit.id].hardness > tool.power || isEdge(hit.x, hit.z)));
   effects.target(hit, hitBad);
 }
 let wallHit = null, hitBad = false;
@@ -1060,7 +1062,8 @@ function updateHud() {
   if (wallHit) target = `⛔ ${wallName(wallHit)} · 캘 수 없음`;
   else if (hit) {
     const def = BLOCKS[hit.id];
-    target = isEdge(hit.x, hit.z) && hit.id !== B.LADDER && hit.id !== B.TORCH ? `⛔ ${def.name} · 지도 끝이라 캘 수 없음`
+    target = sel === 1 || sel === 2 ? `${def.name} · 우클릭: ${sel === 1 ? '사다리' : '횃불'} 설치`
+      : isEdge(hit.x, hit.z) && hit.id !== B.LADDER && hit.id !== B.TORCH ? `⛔ ${def.name} · 지도 끝이라 캘 수 없음`
       : def.hardness === Infinity ? `⛔ ${def.name} · 캘 수 없음`
       : def.hardness > tool.power ? `🔒 ${def.name} · 채굴력 ${def.hardness} 필요 (지금 ${tool.power})`
       : def.name;
