@@ -47,18 +47,18 @@ const smooth = t => t * t * (3 - 2 * t);
 // 곡괭이 휘두르기 곡선 (p: 0~1)
 function pickCurve(p) {
   let lift = 0, strike = 0, shake = 0;
-  if (p < 0.38) {                       // 천천히 들어올림
-    lift = smooth(p / 0.38);
-  } else if (p < 0.52) {                // 가속하며 내려찍기
-    const t = (p - 0.38) / 0.14;
+  if (p < 0.28) {                       // 들어올림
+    lift = smooth(p / 0.28);
+  } else if (p < 0.4) {                 // 가속하며 내려찍기
+    const t = (p - 0.28) / 0.12;
     lift = 1 - t;
     strike = t * t;
-  } else if (p < 0.64) {                // 박힌 채 멈춤 + 충격 떨림
-    const t = (p - 0.52) / 0.12;
+  } else if (p < 0.5) {                 // 박힌 채 짧게 멈춤 + 충격 떨림
+    const t = (p - 0.4) / 0.1;
     strike = 1;
-    shake = Math.sin(t * Math.PI * 3) * (1 - t);
-  } else {                              // 제자리로 돌아옴
-    strike = 1 - smooth((p - 0.64) / 0.36);
+    shake = Math.sin(t * Math.PI * 2) * (1 - t);
+  } else {                              // 제자리로 돌아옴 (다음 휘두르기와 끊김 없이 이어짐)
+    strike = 1 - smooth((p - 0.5) / 0.5);
   }
   return { lift, strike, shake };
 }
@@ -353,7 +353,7 @@ export class ViewModel {
     let chop = 0; // 곡괭이 날의 평면(로컬 Z축) 회전: +면 날 끝이 조준점 쪽으로 내려찍힘
     if (u.swingAxis === 'pick') {
       // 한 번 휘두르기 = 들어올리기 → 빠르게 내려찍기 → 박힌 채 잠깐 멈춤 → 제자리로
-      if (mining || this.swing > 0) this.swing += dt * 2.1 * Math.min(2, speed);
+      if (mining || this.swing > 0) this.swing += dt * 3.3 * Math.min(2.2, speed);
       if (this.swing >= 1) this.swing = mining ? this.swing % 1 : 0;
       const k = this.swinging;
       const { lift, strike, shake } = pickCurve(this.swing);

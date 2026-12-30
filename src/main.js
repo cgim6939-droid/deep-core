@@ -422,6 +422,34 @@ function openPanel(id) {
   ui.openPanel(id, state, { action: onPanelAction, close: closePanel });
 }
 
+// 잠자기: 하루가 지나고 광산(지형·광석·사다리·횃불)을 새로 만든다. 골드·강화·가방은 유지.
+let sleeping = false;
+async function sleepAndReset() {
+  if (sleeping) return;
+  sleeping = true;
+  const fade = $('fade');
+  fade.style.transition = 'opacity 0.6s';
+  fade.style.opacity = 1;
+  await new Promise(r => setTimeout(r, 650));
+  state.sleep();
+  state.seed = Math.floor(Math.random() * 1e9);
+  world.dispose();
+  world = new World(scene, materials, state.seed, null);
+  world.buildAll();
+  player.world = world;
+  hit = null; mining.key = -1; mining.t = 0;
+  effects.target(null);
+  respawn();
+  World.shadowDirty = true;
+  state.save(world);
+  await new Promise(r => setTimeout(r, 250));
+  fade.style.transition = 'opacity 1.2s';
+  fade.style.opacity = 0;
+  sound.discover();
+  ui.toast(`${state.day}일차 아침. 광산이 새로 정비되고 시세가 새로 정해졌어요. (저장됨)`, 'good', 4500);
+  sleeping = false;
+}
+
 function closePanel() {
   panel = null;
   ui.closePanel();
@@ -442,12 +470,12 @@ function onPanelAction(d) {
     for (const o of Object.keys(state.bag)) { const r = state.sell(o); sum += r.earned; n += r.count; }
     sound.coin(n);
     ui.toast(`광석 ${n}개 판매 +${sum.toLocaleString()} G`, 'good');
+  } else if (d.act === 'sleep-ask' || d.act === 'sleep-cancel') {
+    ui.panelBody.innerHTML = ui.homeHtml(state, d.act === 'sleep-ask');
+    return;
   } else if (d.act === 'sleep') {
-    state.sleep();
-    state.save(world);
-    sound.discover();
     closePanel();
-    ui.toast(`${state.day}일차 아침. 시세가 새로 정해졌어요. (저장됨)`, 'good', 3500);
+    sleepAndReset();
     return;
   } else if (d.act === 'save') {
     ui.toast(state.save(world) ? (Storage.isGuest ? '이 브라우저에 저장했어요' : '계정에 저장했어요') : '저장에 실패했어요', 'info', 1500);

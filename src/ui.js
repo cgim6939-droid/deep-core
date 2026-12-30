@@ -287,15 +287,27 @@ export class UI {
     return html;
   }
 
-  homeHtml(state) {
+  homeHtml(state, asking = false) {
+    const warn = `<div class="sleepwarn${asking ? ' strong' : ''}">
+        <b>⚠ 잠을 자면 광산이 초기화돼요</b>
+        <span>파 놓은 굴, 설치한 사다리·횃불이 모두 사라지고 광석이 새로 묻혀요.<br>
+        골드, 강화, 가방 속 광석, 발견 기록은 그대로 남아요.</span>
+      </div>`;
+    if (asking) return `${warn}
+      <p class="sub" style="text-align:center;font-size:15px;color:var(--ink)">정말 잘까요?</p>
+      <div class="actions">
+        <button class="dangerbtn" data-act="sleep">잠자기 (광산 초기화)</button>
+        <button data-act="sleep-cancel">취소</button>
+      </div>`;
     return `<p class="sub">잠을 자면 하루가 지나고 시세가 회복돼요. 진행 상황도 저장됩니다.</p>
+      ${warn}
       <div class="stats">
         <div><span>최고 깊이</span><b>${state.maxDepth}m</b></div>
         <div><span>발견한 광석</span><b>${Object.keys(state.found).length}/${ORE_ORDER.length}</b></div>
         <div><span>오늘</span><b>${state.day}일차</b></div>
       </div>
       <div class="actions">
-        <button class="primary" data-act="sleep">잠자기 (다음 날)</button>
+        <button class="primary" data-act="sleep-ask">잠자기 (다음 날)</button>
         <button data-act="save">저장만 하기</button>
       </div>`;
   }
