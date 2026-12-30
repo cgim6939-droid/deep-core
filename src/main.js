@@ -22,7 +22,13 @@ const HAND = { power: 1, speed: 0.45 };
 // ---------- 렌더러와 장면 ----------
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-const MAX_RATIO = Math.min(window.devicePixelRatio, 1.25);
+// 설정 (이 브라우저에 저장)
+const SETTINGS_KEY = 'deepcore-settings';
+const QUALITY = { low: { ratio: 0.75, bloom: false, label: '부드럽게' }, mid: { ratio: 1, bloom: true, label: '균형' }, high: { ratio: 1.25, bloom: true, label: '선명하게' } };
+const settings = Object.assign({ sens: 1, fov: 75, vol: 70, quality: 'high' },
+  (() => { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch { return {}; } })());
+if (!QUALITY[settings.quality]) settings.quality = 'high';
+let MAX_RATIO = Math.min(window.devicePixelRatio, QUALITY[settings.quality].ratio);
 let pixelRatio = MAX_RATIO;
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -187,9 +193,8 @@ async function showPlayBox(msg = '') {
   $('play-err').textContent = msg;
   $('play-err').style.color = msg ? 'var(--good)' : '';
   savedRaw = await Storage.load();
-  $('btn-continue').classList.toggle('hidden', !savedRaw);
+  $('btn-continue').textContent = savedRaw ? '이어하기' : '시작하기';
   $('savecard').classList.toggle('hidden', !savedRaw);
-  $('btn-new').classList.toggle('primary', !savedRaw);
   if (savedRaw) {
     $('sv-day').textContent = `${savedRaw.day || 1}일차`;
     $('sv-gold').textContent = `${(savedRaw.gold || 0).toLocaleString()} G`;
@@ -236,11 +241,50 @@ $('file-import').addEventListener('change', async e => {
   await showPlayBox('저장 파일을 가져왔어요!');
 });
 
-$('btn-continue').addEventListener('click', () => startGame(false));
+$('btn-continue').addEventListener('click', () => startGame(!savedRaw));
+
+// ── 설정 창 ──
+function applySettings() {
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  if (sound.master) sound.master.gain.value = 0.35 * settings.vol / 70;
+  const q = QUALITY[settings.quality];
+  bloom.enabled = q.bloom;
+  MAX_RATIO = Math.min(window.devicePixelRatio, q.ratio);
+  if (pixelRatio > MAX_RATIO) { pixelRatio = MAX_RATIO; renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); }
+  $('out-sens').textContent = `${settings.sens.toFixed(2)}×`;
+  $('out-fov').textContent = `${settings.fov}°`;
+  $('out-vol').textContent = `${settings.vol}%`;
+  $('out-quality').textContent = q.label;
+  for (const b of $('set-quality').children) b.classList.toggle('on', b.dataset.q === settings.quality);
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 무시 */ }
+}
+let settingsFromGame = false;
+function openSettings(fromGame) {
+  settingsFromGame = fromGame;
+  $('set-sens').value = settings.sens; $('set-fov').value = settings.fov; $('set-vol').value = settings.vol;
+  // 게임 중이거나 저장이 없으면 '다시 시작'은 숨김 (메인 메뉴에서만)
+  $('set-danger').classList.toggle('hidden', fromGame || !savedRaw);
+  applySettings();
+  $('settings').classList.remove('hidden');
+}
+function closeSettings() {
+  $('settings').classList.add('hidden');
+  if (settingsFromGame) $('overlay-pause').classList.remove('hidden');
+}
+$('btn-settings').addEventListener('click', () => openSettings(false));
+$('btn-pause-settings').addEventListener('click', e => { e.stopPropagation(); $('overlay-pause').classList.add('hidden'); openSettings(true); });
+$('btn-settings-close').addEventListener('click', closeSettings);
+$('settings').addEventListener('click', e => { if (e.target.id === 'settings') closeSettings(); });
+for (const [id, key] of [['set-sens', 'sens'], ['set-fov', 'fov'], ['set-vol', 'vol']])
+  $(id).addEventListener('input', e => { settings[key] = +e.target.value; applySettings(); });
+$('set-quality').addEventListener('click', e => { const q = e.target.dataset && e.target.dataset.q; if (q) { settings.quality = q; applySettings(); } });
 $('btn-new').addEventListener('click', () => {
-  if (savedRaw && !confirm('저장된 진행 상황을 지우고 새로 시작할까요?')) return;
+  if (savedRaw && !confirm(`정말 처음부터 다시 시작할까요?\n${savedRaw.day || 1}일차, ${(savedRaw.gold || 0).toLocaleString()} G 진행이 지워져요.`)) return;
+  $('settings').classList.add('hidden');
   startGame(true);
 });
+applySettings();
 $('overlay-pause').addEventListener('click', lock);
 $('btn-respawn').addEventListener('click', respawnAfterDeath);
 $('btn-tomenu').addEventListener('click', async e => {
@@ -252,8 +296,9 @@ $('btn-tomenu').addEventListener('click', async e => {
 
 async function startGame(fresh) {
   sound.init();
+  applySettings();
   $('menu-loading').classList.remove('hidden');
-  $('btn-continue').disabled = $('btn-new').disabled = true;
+  $('btn-continue').disabled = $('btn-new').disabled = $('btn-settings').disabled = true;
   await new Promise(r => setTimeout(r, 30));
 
   let saved = null, remade = false;
@@ -309,7 +354,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 canvas.addEventListener('click', () => { if (!locked) lock(); });
 
-document.addEventListener('mousemove', e => { if (locked) player.look(e.movementX, e.movementY); });
+document.addEventListener('mousemove', e => { if (locked) player.look(e.movementX * settings.sens, e.movementY * settings.sens); });
 document.addEventListener('mousedown', e => {
   if (!locked) return;
   if (e.button === 0) mouseDown = true;
