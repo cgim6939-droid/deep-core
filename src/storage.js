@@ -144,8 +144,20 @@ export const Storage = {
     const data = this.pending;
     this.pending = null;
     if (!data || this.isGuest) return;
-    try { await api('/api/save', { method: 'PUT', token: this.token, body: { save: data } }); }
-    catch { this.pending = this.pending || data; } // 다음 저장 때 다시 시도
+    try {
+      await api('/api/save', { method: 'PUT', token: this.token, body: { save: data } });
+      if (this.onSync) this.onSync(true);
+    } catch {
+      // 실패하면 잠시 뒤 다시 시도
+      this.pending = this.pending || data;
+      if (!this.pushTimer) this.pushTimer = setTimeout(() => this.flush(), 8000);
+      if (this.onSync) this.onSync(false);
+    }
+  },
+
+  // 골드 / 최고 깊이 순위
+  async leaderboard() {
+    return api('/api/leaderboard');
   },
 
   clear() {

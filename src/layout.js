@@ -21,7 +21,7 @@ export const BUILDINGS = {
 };
 
 export const SPOTS = [
-  { id: 'upgrade', name: '강화장', x: 15.6, z: 12 },
+  { id: 'upgrade', name: '강화소 (곡괭이·가방·지도)', x: 15.6, z: 12 },
   { id: 'shop', name: '광석 판매대', x: 33.8, z: 12 },
   { id: 'home', name: '집', x: 24, z: 9.6 },
 ];

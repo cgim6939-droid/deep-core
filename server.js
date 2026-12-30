@@ -52,6 +52,17 @@ const fileStore = {
   async getSave(name) { return readJson(saveFile(name), null); },
   async putSave(name, save) { writeJson(saveFile(name), save); },
   async delSave(name) { fs.rmSync(saveFile(name), { force: true }); },
+  async leaderboard(n) {
+    const rows = [];
+    for (const f of fs.existsSync(SAVES) ? fs.readdirSync(SAVES) : []) {
+      if (!f.endsWith('.json')) continue;
+      const save = readJson(path.join(SAVES, f), null);
+      if (!save) continue;
+      rows.push({ user: Buffer.from(f.slice(0, -5), 'hex').toString(), gold: Number(save.gold) || 0, depth: Number(save.maxDepth) || 0 });
+    }
+    const top = key => [...rows].sort((a, b) => b[key] - a[key]).slice(0, n).map(r => ({ user: r.user, value: r[key] }));
+    return { gold: top('gold'), depth: top('depth') };
+  },
   async hit(key) {
     const now = Date.now();
     const list = (attempts.get(key) || []).filter(t => now - t < 60000);

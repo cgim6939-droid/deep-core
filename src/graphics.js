@@ -96,7 +96,8 @@ function buildOuterTerrain(material) {
     for (let x = -EXT; x < WX + EXT; x++) {
       if (inWorld(x, z)) continue;
       const h = H(x, z), y = SURF + h;
-      const tint = 0.9 + ((x * 73856093 ^ z * 19349663) >>> 0) % 100 / 1000;
+      // 맵 밖 땅은 한 톤 어둡게: 캘 수 있는 곳과 한눈에 구분되게
+      const tint = 0.6 + ((x * 73856093 ^ z * 19349663) >>> 0) % 100 / 1400;
       quad([[x, y, z + 1], [x + 1, y, z + 1], [x + 1, y, z], [x, y, z]], [0, 1, 0], TILE.GRASS_TOP, tint);
       // 옆면: 이웃이 더 낮으면 그만큼 내려 그린다 (한 칸씩)
       const sides = [

@@ -1,6 +1,6 @@
 // 월드 지형 생성 (three.js 없이 동작하는 순수 로직)
 import { B } from './blocks.js';
-import { makeNoise3 } from './noise.js';
+import { makeNoise3, hash3 } from './noise.js';
 import { WX, WY, WZ, SURF, VILLAGE_Z, MINE, COVE, BLOCKERS, worldHeight, isPath } from './layout.js';
 
 export { WX, WY, WZ, SURF, VILLAGE_Z };
@@ -21,14 +21,20 @@ export function strataName(depth) {
   return name;
 }
 
+// 광석 규칙 (희귀한 것부터 검사). th 가 낮을수록 많이 나온다.
 const ORE_RULES = [
-  { id: B.DIAMOND, d0: 170, d1: 238, f: 0.3, th: 0.5, off: 500 },
-  { id: B.GOLD, d0: 100, d1: 225, f: 0.26, th: 0.47, off: 400 },
-  { id: B.CRYSTAL, d0: 115, d1: 189, f: 0.22, th: 0.46, off: 300 },
-  { id: B.IRON, d0: 50, d1: 170, f: 0.22, th: 0.44, off: 200 },
-  { id: B.COPPER, d0: 12, d1: 110, f: 0.2, th: 0.42, off: 100 },
-  { id: B.COAL, d0: 2, d1: 70, f: 0.18, th: 0.4, off: 0 },
+  { id: B.DIAMOND, d0: 185, d1: 238, f: 0.3, th: 0.63, off: 500 },
+  { id: B.RUBY, d0: 168, d1: 238, f: 0.28, th: 0.59, off: 450 },
+  { id: B.EMERALD, d0: 125, d1: 235, f: 0.26, th: 0.56, off: 650 },
+  { id: B.CRYSTAL, d0: 108, d1: 192, f: 0.22, th: 0.5, off: 300 },
+  { id: B.GOLD, d0: 85, d1: 230, f: 0.25, th: 0.53, off: 400 },
+  { id: B.SILVER, d0: 50, d1: 200, f: 0.24, th: 0.5, off: 700 },
+  { id: B.IRON, d0: 14, d1: 185, f: 0.2, th: 0.38, off: 200 },
+  { id: B.COPPER, d0: 6, d1: 130, f: 0.2, th: 0.4, off: 100 },
+  { id: B.COAL, d0: 2, d1: 90, f: 0.18, th: 0.38, off: 0 },
 ];
+// 별의 심장: 가장 깊은 열암층에 한 칸씩 드물게 박혀 있다
+const STARCORE = { d0: 205, chance: 0.0006 };
 
 // 맵 테두리 칸 (캘 수 없음)
 export const isEdge = (x, z) => x === 0 || z === 0 || x === WX - 1 || z === WZ - 1;
@@ -57,7 +63,8 @@ export function generate(seed, shallow = false) {
         const fromTop = h - 1 - k;
         let id = fromTop === 0 ? B.GRASS : fromTop < 3 ? B.DIRT : B.STONE;
         if (id === B.STONE) {
-          if (ore(x * 0.2 + 100, y * 0.2, z * 0.2 + 70) > 0.45) id = B.COPPER;
+          if (ore(x * 0.2 + 200, y * 0.2, z * 0.2 + 140) > 0.5) id = B.IRON;
+          else if (ore(x * 0.2 + 100, y * 0.2, z * 0.2 + 70) > 0.45) id = B.COPPER;
           else if (ore(x * 0.18, y * 0.18, z * 0.18) > 0.38) id = B.COAL;
         }
         data[idx(x, y, z)] = id;
@@ -91,7 +98,8 @@ export function generate(seed, shallow = false) {
 
           // 광석
           if (id !== B.AIR && id !== B.BEDROCK && id !== B.COBBLE) {
-            for (const r of ORE_RULES) {
+            if (id === B.HOT_ROCK && d >= STARCORE.d0 && hash3(x + seed % 997, y, z) < STARCORE.chance) id = B.STARCORE;
+            else for (const r of ORE_RULES) {
               if (d < r.d0 || d > r.d1) continue;
               if (ore(x * r.f + r.off, y * r.f, z * r.f + r.off * 0.7) > r.th) { id = r.id; break; }
             }

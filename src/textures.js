@@ -4,7 +4,7 @@ import { TILE } from './blocks.js';
 import { makeRng } from './noise.js';
 
 const T = 16;
-export const ATLAS_COLS = 8, ATLAS_ROWS = 2;
+export const ATLAS_COLS = 8, ATLAS_ROWS = 3;
 
 const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
 const clamp = v => Math.max(0, Math.min(255, Math.round(v)));
@@ -101,9 +101,40 @@ export function makeAtlas(seed = 7) {
   });
   tile(TILE.COAL, put => { stone(put); clusters(put, ['#1a1a1a', '#2e2e2e', '#555'], 5); });
   tile(TILE.COPPER, put => { stone(put); clusters(put, ['#c76a32', '#e8925a', '#f6b98a'], 5); });
-  tile(TILE.IRON, put => { deep(put); clusters(put, ['#b8977c', '#e2cbb4', '#f8eee2'], 5); });
+  tile(TILE.IRON, put => { stone(put); clusters(put, ['#a8826a', '#d9c2aa', '#f8eee2'], 5); });
+  tile(TILE.SILVER, put => { deep(put); clusters(put, ['#9aa6b4', '#e4ecf4', '#ffffff'], 6); });
   tile(TILE.GOLD, put => { deep(put); clusters(put, ['#d9a520', '#ffd84d', '#fff6c0'], 5); });
   tile(TILE.DIAMOND, put => { fill(put, '#26262e', 0.12); clusters(put, ['#3fc6d8', '#8ff4ff', '#ffffff'], 6); });
+  // 보석: 각진 원석 모양 + 하이라이트
+  const gems = (put, cols, n, size = 2) => {
+    for (let i = 0; i < n; i++) {
+      const cx = 3 + ri(10), cy = 3 + ri(10);
+      for (let y = -size; y <= size; y++) for (let x = -size; x <= size; x++) {
+        if (Math.abs(x) + Math.abs(y) > size) continue;
+        put(cx + x + 1, cy + y + 1, 'rgba(0,0,0,0.5)');
+      }
+      for (let y = -size; y <= size; y++) for (let x = -size; x <= size; x++) {
+        if (Math.abs(x) + Math.abs(y) > size) continue;
+        put(cx + x, cy + y, x + y < 0 ? cols[1] : cols[0]);
+      }
+      put(cx - 1, cy - 1, cols[2]); put(cx, cy - 1, cols[2]);
+    }
+  };
+  tile(TILE.EMERALD, put => { crystalRock(put); gems(put, ['#109a5c', '#3cf0a0', '#e6fff4'], 4); });
+  tile(TILE.RUBY, put => { hotRock(put); gems(put, ['#a8102c', '#ff3d5e', '#ffe0e6'], 4); });
+  tile(TILE.STARCORE, put => {
+    // 칠흑 같은 바탕에 별빛 결정과 무지개 반점
+    fill(put, '#0c0a18', 0.2);
+    specks(put, '#2a2050', 16);
+    const rainbow = ['#ff5a7a', '#ffb02e', '#fff06a', '#5affb0', '#5ac8ff', '#b07cff'];
+    for (let i = 0; i < 14; i++) put(ri(T), ri(T), rainbow[ri(rainbow.length)]);
+    const star = (cx, cy, r) => {
+      for (let k = -r; k <= r; k++) { put(cx + k, cy, '#fff6c8'); put(cx, cy + k, '#fff6c8'); }
+      put(cx - 1, cy - 1, '#ffe08a'); put(cx + 1, cy + 1, '#ffe08a'); put(cx + 1, cy - 1, '#ffe08a'); put(cx - 1, cy + 1, '#ffe08a');
+      put(cx, cy, '#ffffff');
+    };
+    star(8, 8, 4); star(3, 3, 1); star(13, 4, 2); star(4, 13, 2); star(12, 12, 1);
+  });
   tile(TILE.CRYSTAL, put => {
     crystalRock(put);
     for (let i = 0; i < 4; i++) {
@@ -144,7 +175,7 @@ export function makeAtlas(seed = 7) {
     }
     ctx.putImageData(img, ox, oy);
   };
-  for (const t of [TILE.STONE, TILE.DEEP, TILE.CRYSTAL_ROCK, TILE.HOT_ROCK, TILE.BEDROCK, TILE.COAL, TILE.COPPER, TILE.IRON, TILE.GOLD, TILE.DIAMOND, TILE.CRYSTAL]) bevel(t, 1);
+  for (const t of [TILE.STONE, TILE.DEEP, TILE.CRYSTAL_ROCK, TILE.HOT_ROCK, TILE.BEDROCK, TILE.COAL, TILE.COPPER, TILE.IRON, TILE.GOLD, TILE.DIAMOND, TILE.CRYSTAL, TILE.SILVER, TILE.EMERALD, TILE.RUBY]) bevel(t, 1);
   for (const t of [TILE.DIRT, TILE.PLANK, TILE.GRASS_TOP, TILE.GRASS_SIDE]) bevel(t, 0.45);
 
   return toTexture(cv);

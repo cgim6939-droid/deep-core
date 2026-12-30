@@ -1,7 +1,10 @@
 // 복셀 데이터, 청크 메시, 사다리, 레이캐스트
 import * as THREE from 'three';
 import { B, BLOCKS, isOpaque, tileFor } from './blocks.js';
-import { WX, WY, WZ, idx, generate } from './worldgen.js';
+import { WX, WY, WZ, SURF, idx, generate } from './worldgen.js';
+import { terrainHeight } from './layout.js';
+
+const OUT = 56; // 맵 밖으로 걸어갈 수 있는 거리 (graphics.js 의 바깥 지형 폭보다 조금 좁게)
 import { ATLAS_COLS, ATLAS_ROWS } from './textures.js';
 import { hash3 } from './noise.js';
 
@@ -52,8 +55,19 @@ export class World {
   get(x, y, z) {
     if (y < 0) return B.BEDROCK;
     if (y >= WY) return B.AIR;
-    if (x < 0 || z < 0 || x >= WX || z >= WZ) return B.BEDROCK;
+    if (x < 0 || z < 0 || x >= WX || z >= WZ) return this.outside(x, y, z);
     return this.data[idx(x, y, z)];
+  }
+
+  meshGet(x, y, z) {
+    if (y >= 0 && y < WY && (x < 0 || z < 0 || x >= WX || z >= WZ)) return B.BEDROCK;
+    return this.get(x, y, z);
+  }
+
+  // 맵 밖: 주변 언덕 위를 걸어 다닐 수 있다 (캘 수는 없음 → 보이지 않는 단단한 땅)
+  outside(x, y, z) {
+    if (x < -OUT || z < -OUT || x >= WX + OUT || z >= WZ + OUT) return B.BARRIER;
+    return y < SURF + terrainHeight(x, z) ? B.BARRIER : B.AIR;
   }
 
   set(x, y, z, id) {
@@ -200,7 +214,7 @@ export class World {
     const cx = key % NCX, cz = Math.floor(key / NCX) % NCZ, cy = Math.floor(key / (NCX * NCZ));
     const sets = [this.newSet(), this.newSet(), this.newSet()]; // 기본, 발광, 용암
     const x0 = cx * CS, y0 = cy * CS, z0 = cz * CS;
-    const op = (x, y, z) => isOpaque(this.get(x, y, z));
+    const op = (x, y, z) => isOpaque(this.meshGet(x, y, z));
 
     for (let y = y0; y < y0 + CS; y++) {
       for (let z = z0; z < z0 + CS; z++) {
@@ -214,7 +228,7 @@ export class World {
           for (let f = 0; f < 6; f++) {
             const F = FACES[f];
             const nx = x + F.n[0], ny = y + F.n[1], nz = z + F.n[2];
-            if (isOpaque(this.get(nx, ny, nz))) continue;
+            if (isOpaque(this.meshGet(nx, ny, nz))) continue;
             const t = tileFor(id, f);
             const u0 = (t % ATLAS_COLS) / ATLAS_COLS;
             const v0 = 1 - (Math.floor(t / ATLAS_COLS) + 1) / ATLAS_ROWS;
@@ -305,7 +319,8 @@ export class World {
   newSet() { return { pos: [], nor: [], uv: [], col: [], idx: [] }; }
 
   // ---- 레이캐스트 (DDA) ----
-  raycast(o, d, maxDist) {
+  // solidBarrier: 보이지 않는 벽(건물 자리·맵 밖 땅)에서도 멈춘다 (캘 수 없음 표시용)
+  raycast(o, d, maxDist, solidBarrier = false) {
     let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
     const sx = Math.sign(d.x), sy = Math.sign(d.y), sz = Math.sign(d.z);
     const tdx = sx ? Math.abs(1 / d.x) : Infinity;
@@ -318,7 +333,7 @@ export class World {
     let t = 0;
     while (t <= maxDist) {
       const id = this.get(x, y, z);
-      if (id !== B.AIR && id !== B.LAVA && id !== B.BARRIER) return { x, y, z, id, normal: n, dist: t };
+      if (id !== B.AIR && id !== B.LAVA && (solidBarrier || id !== B.BARRIER)) return { x, y, z, id, normal: n, dist: t };
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; n = [-sx, 0, 0]; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; n = [0, -sy, 0]; }
       else { z += sz; t = tz; tz += tdz; n = [0, 0, -sz]; }

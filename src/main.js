@@ -1,7 +1,7 @@
 // 딥 코어 — 게임 진입점: 메뉴(로그인), 메인 루프
 import * as THREE from 'three';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { B, BLOCKS, ORES, ORE_ORDER, isSolid } from './blocks.js';
+import { B, BLOCKS, ORES, ORE_ORDER, RARITY, ORE_OF, isSolid, isOpaque } from './blocks.js';
 import { SURF, idx, strataName, isEdge } from './worldgen.js';
 import { WX, WZ, VILLAGE_Z, SPAWN } from './layout.js';
 import { makeAtlas, makeLadderTexture, makeCrackTextures, makeLavaTexture } from './textures.js';
@@ -11,7 +11,11 @@ import { buildVillage } from './village.js';
 import { Effects } from './effects.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
-import { GameState, UPG } from './state.js';
+import { GameState } from './state.js';
+import { PICKS, BAGS } from './items.js';
+import { MAPS } from './maps.js';
+import { RODS } from './fish.js';
+import { Fishing } from './fishing.js';
 import { Storage, checkServer } from './storage.js';
 import { makeComposer, Sky, Scenery, Dust } from './graphics.js';
 import { ViewModel } from './viewmodel.js';
@@ -89,6 +93,7 @@ const materials = {
 };
 
 const { composer, bloom } = makeComposer(renderer, scene, camera);
+const mainPass = composer.passes[0]; // 장면을 그리는 패스 (낚시터로 가면 장면을 바꿔 낀다)
 const vm = new ViewModel(renderer);
 const vmPass = new RenderPass(vm.scene, vm.camera);
 vmPass.clear = false;
@@ -167,48 +172,88 @@ $('login-form').addEventListener('submit', async e => {
   }
 });
 
-let guestMode = false;
-$('btn-guest').addEventListener('click', () => { guestMode = true; showPlayBox(); });
+// 서버가 꺼져 있을 때만: 이 브라우저에만 저장하는 오프라인 플레이
+let offlineMode = false;
+$('btn-offline').addEventListener('click', () => { offlineMode = true; showPlayBox(); });
 $('btn-logout').addEventListener('click', async () => {
-  if (Storage.isGuest) { guestMode = false; showAuth(); return; }
+  if (Storage.isGuest) { offlineMode = false; showAuth(); return; }
   await Storage.logout();
   showAuth();
 });
 
+// 로그인 창: 키자마자 뜬다 (로그인해야 플레이 가능)
 function showAuth() {
-  $('auth-form').classList.remove('hidden');
+  $('login-modal').classList.remove('hidden');
   $('play-box').classList.add('hidden');
   setTimeout(() => $('in-user').focus(), 50);
 }
 
 let savedRaw = null;
 async function showPlayBox(msg = '') {
-  $('auth-form').classList.add('hidden');
+  $('login-modal').classList.add('hidden');
   $('play-box').classList.remove('hidden');
   const guest = Storage.isGuest;
-  $('who-name').textContent = guest ? '게스트 광부' : Storage.user;
-  $('who-sub').textContent = guest ? '이 브라우저에만 저장돼요' : '계정에 자동 저장 중';
+  $('who-name').textContent = guest ? '오프라인 광부' : Storage.user;
+  $('who-sub').textContent = guest ? '이 브라우저에만 저장돼요 (순위 제외)' : '계정에 자동 저장 중';
   $('avatar').textContent = guest ? '?' : Storage.user[0].toUpperCase();
-  $('btn-logout').textContent = guest ? '← 로그인 화면으로' : '로그아웃';
+  $('btn-logout').textContent = guest ? '로그인' : '로그아웃';
   $('play-err').textContent = msg;
   $('play-err').style.color = msg ? 'var(--good)' : '';
+  $('btn-continue').disabled = true;
+  $('btn-continue').textContent = '불러오는 중…';
   savedRaw = await Storage.load();
-  $('btn-continue').textContent = savedRaw ? '이어하기' : '시작하기';
+  $('btn-continue').disabled = false;
+  $('btn-continue').textContent = savedRaw ? '▶ 이어하기' : '▶ 시작하기';
   $('savecard').classList.toggle('hidden', !savedRaw);
   if (savedRaw) {
-    $('sv-day').textContent = `${savedRaw.day || 1}일차`;
+    const pick = Number.isFinite(savedRaw.pick) ? savedRaw.pick : (savedRaw.lv && savedRaw.lv.tool) || 0;
     $('sv-gold').textContent = `${(savedRaw.gold || 0).toLocaleString()} G`;
     $('sv-depth').textContent = `${savedRaw.maxDepth || 0}m`;
+    $('sv-pick').textContent = `${Math.min(pick, PICKS.length - 1) + 1}/${PICKS.length}`;
+    $('sv-sync').textContent = savedRaw.savedAt ? `${timeAgo(savedRaw.savedAt)} 저장` : '';
   }
+  loadRanks();
 }
+
+function timeAgo(t) {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return '방금';
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  return `${Math.floor(s / 86400)}일 전`;
+}
+
+// ---------- 순위 ----------
+let ranks = null, rankTab = 'gold';
+async function loadRanks() {
+  try { ranks = await Storage.leaderboard(); } catch { ranks = null; }
+  drawRanks();
+}
+function drawRanks() {
+  const list = $('rank-list');
+  for (const b of $('rank-tabs').children) b.classList.toggle('on', b.dataset.r === rankTab);
+  if (!ranks) { list.innerHTML = '<li class="rk-empty">순위를 불러올 수 없어요</li>'; return; }
+  const rows = ranks[rankTab] || [];
+  if (!rows.length) { list.innerHTML = '<li class="rk-empty">아직 기록이 없어요. 첫 번째가 되어 보세요!</li>'; return; }
+  const medal = ['🥇', '🥈', '🥉'];
+  list.innerHTML = rows.map((r, i) => {
+    const v = rankTab === 'gold' ? `${r.value.toLocaleString()} G` : `${r.value.toLocaleString()} m`;
+    const me = r.user === Storage.user ? ' me' : '';
+    const top = i < 3 ? ` top${i + 1}` : '';
+    const name = String(r.user).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    return `<li class="${top}${me}"><span class="rk-n">${medal[i] || i + 1}</span><span class="rk-u">${name}</span><span class="rk-v">${v}</span></li>`;
+  }).join('');
+}
+$('rank-tabs').addEventListener('click', e => { const r = e.target.dataset && e.target.dataset.r; if (r) { rankTab = r; drawRanks(); } });
+setInterval(() => { if (inMenu && !$('play-box').classList.contains('hidden')) loadRanks(); }, 30000);
 
 (async () => {
   const ok = await checkServer();
   if (!ok) {
-    // 게임 서버 없이 열렸으면 로그인은 막고 게스트만 허용
-    $('auth-err').textContent = '계정 서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요. (게스트로는 플레이 가능)';
+    $('auth-err').textContent = '계정 서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.';
     $('btn-auth').disabled = true;
     $('tab-login').disabled = $('tab-register').disabled = true;
+    $('btn-offline').classList.remove('hidden');
   }
   if (ok && Storage.token && await Storage.verify()) showPlayBox();
   else showAuth();
@@ -241,7 +286,7 @@ $('file-import').addEventListener('change', async e => {
   await showPlayBox('저장 파일을 가져왔어요!');
 });
 
-$('btn-continue').addEventListener('click', () => startGame(!savedRaw));
+$('btn-continue').addEventListener('click', () => startGame(false));
 
 // ── 설정 창 ──
 function applySettings() {
@@ -263,8 +308,9 @@ let settingsFromGame = false;
 function openSettings(fromGame) {
   settingsFromGame = fromGame;
   $('set-sens').value = settings.sens; $('set-fov').value = settings.fov; $('set-vol').value = settings.vol;
-  // 게임 중이거나 저장이 없으면 '다시 시작'은 숨김 (메인 메뉴에서만)
+  // 게임 중이거나 저장이 없으면 '다시 시작'·저장 파일은 숨김 (메인 메뉴에서만)
   $('set-danger').classList.toggle('hidden', fromGame || !savedRaw);
+  $('set-files').classList.toggle('hidden', fromGame);
   applySettings();
   $('settings').classList.remove('hidden');
 }
@@ -285,7 +331,7 @@ $('btn-new').addEventListener('click', () => {
   startGame(true);
 });
 applySettings();
-$('overlay-pause').addEventListener('click', lock);
+$('btn-resume').addEventListener('click', e => { e.stopPropagation(); lock(); });
 $('btn-respawn').addEventListener('click', respawnAfterDeath);
 $('btn-tomenu').addEventListener('click', async e => {
   e.stopPropagation();
@@ -295,6 +341,7 @@ $('btn-tomenu').addEventListener('click', async e => {
 });
 
 async function startGame(fresh) {
+  if (Storage.isGuest && !offlineMode) { showAuth(); return; }
   sound.init();
   applySettings();
   $('menu-loading').classList.remove('hidden');
@@ -302,9 +349,12 @@ async function startGame(fresh) {
   await new Promise(r => setTimeout(r, 30));
 
   let saved = null, remade = false;
-  if (fresh) { Storage.clear(); state = new GameState(Math.floor(Math.random() * 1e9)); }
+  const wipe = fresh; // '다시 시작'을 직접 눌렀을 때만 저장을 지운다
+  const raw = fresh ? null : (savedRaw || await Storage.load());
+  if (!fresh && !raw) fresh = true; // 저장이 정말 없을 때만 처음부터 (지울 것도 없음)
+  if (fresh) { if (wipe) Storage.clear(); state = new GameState(Math.floor(Math.random() * 1e9)); }
   else {
-    const r = GameState.fromSave(savedRaw || await Storage.load());
+    const r = GameState.fromSave(raw);
     if (r) { state = r.state; saved = r.world; remade = r.remade; }
     else state = new GameState(Math.floor(Math.random() * 1e9));
   }
@@ -318,14 +368,68 @@ async function startGame(fresh) {
   respawn();
   state.save(world);
 
+  fishing = new Fishing(camera, vm, sound, ui);
+  fishing.onCatch = onCatch;
+  Storage.onSync = ok => showSaved(ok);
+
   playing = true;
   inMenu = false;
   $('menu').classList.add('hidden');
   ui.show('hud', true);
+  if (state.map === 1) setMode('fish');
   lock();
   if (remade) ui.toast('마을 뒤에 산이 생겨 지형을 새로 만들었어요. 골드·강화·광석은 그대로예요!', 'gold', 6000);
-  else ui.toast(!fresh && saved ? `${state.day}일차, 다시 광산으로!` : '할아버지의 산골 마을에 도착했다. 광산 입구는 뒷산 절벽에 있다.', 'info', 4500);
+  else if (state.map !== 1) ui.toast(!fresh && saved ? `${state.day}일차, 다시 광산으로!` : '할아버지의 산골 마을에 도착했다. 광산 입구는 뒷산 절벽에 있다.', 'info', 4500);
   if (fresh) setTimeout(() => ui.toast('1~0 키로 아이템을 고르고, 사다리·횃불은 들고 우클릭으로 설치해요', 'info', 5000), 2000);
+}
+
+// ---------- 지역 이동 ----------
+let mode = 'mine';          // 'mine' 광산 마을, 'fish' 낚시터
+let fishing = null;
+function setMode(m) {
+  mode = m;
+  state.map = m === 'fish' ? 1 : 0;
+  if (m === 'fish') state.unlocked[1] = true;
+  mainPass.scene = m === 'fish' ? fishing.scene : scene;
+  $('hud').classList.toggle('fishmode', m === 'fish');
+  mouseDown = false;
+  for (const k in input) input[k] = false;
+  hit = null; mining.key = -1; mining.t = 0;
+  if (effects) { effects.target(null); effects.progress(null, 0); }
+  wallHit = null; hitBad = false; ui.cls('crosshair', 'no', false); ui.cls('target', 'no', false);
+  if (m === 'fish') fishing.enter(state);
+  else { fishing.exit(); respawn(); }
+}
+
+async function travel(id) {
+  if (!state.canTravel(id) || (id === 1) === (mode === 'fish')) return;
+  closePanel();
+  const fade = $('fade');
+  fade.style.transition = 'opacity 0.5s';
+  fade.style.opacity = 1;
+  await new Promise(r => setTimeout(r, 550));
+  setMode(id === 1 ? 'fish' : 'mine');
+  autosave();
+  fade.style.transition = 'opacity 1.2s';
+  fade.style.opacity = 0;
+  sound.discover();
+  ui.toast(id === 1 ? '달빛 호수에 도착했다. 선창 끝에서 낚싯대를 던져 보자!' : '광산 마을로 돌아왔다.', 'gold', 4000);
+}
+
+// ---------- 자동 저장 ----------
+let savedFlash = 0;
+function autosave() {
+  if (!state || dead) return;
+  state.save(world);
+  if (Storage.isGuest) showSaved(true);   // 계정이면 서버에 올라간 뒤 표시된다
+}
+function showSaved(ok) {
+  const el = $('autosave');
+  el.textContent = ok ? '💾 자동 저장됨' : '⚠ 저장 재시도 중…';
+  el.classList.toggle('fail', !ok);
+  el.classList.add('on');
+  clearTimeout(savedFlash);
+  savedFlash = setTimeout(() => el.classList.remove('on'), 1800);
 }
 
 function respawn() {
@@ -345,22 +449,37 @@ function lock() {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (!locked) { mouseDown = false; for (const k in input) input[k] = false; }
-  const paused = playing && !locked && !panel && !dead;
+  if (!locked && fishing) fishing.release();
+  const paused = playing && !locked && !panel && !dead && $('settings').classList.contains('hidden');
   if (paused && state && world) {
     state.save(world);
-    $('pause-save').textContent = Storage.isGuest ? '이 브라우저에 저장됨' : `${Storage.user} 계정에 저장됨`;
+    $('pause-save').textContent = Storage.isGuest ? '💾 이 브라우저에 저장됨' : `💾 ${Storage.user} 계정에 자동 저장됨`;
   }
   ui.show('overlay-pause', paused);
 });
-canvas.addEventListener('click', () => { if (!locked) lock(); });
+// 일시정지 중에는 화면 클릭으로 바로 돌아가지 않는다 (재개 버튼으로만)
+canvas.addEventListener('click', () => { if (!locked && $('overlay-pause').classList.contains('hidden') && !panel && !dead) lock(); });
 
-document.addEventListener('mousemove', e => { if (locked) player.look(e.movementX * settings.sens, e.movementY * settings.sens); });
+document.addEventListener('mousemove', e => {
+  if (!locked) return;
+  if (mode === 'fish') fishing.look(e.movementX * settings.sens, e.movementY * settings.sens);
+  else player.look(e.movementX * settings.sens, e.movementY * settings.sens);
+});
 document.addEventListener('mousedown', e => {
   if (!locked) return;
+  if (mode === 'fish') {
+    if (e.button === 0) fishing.down();
+    if (e.button === 2) fishing.cancel();
+    return;
+  }
   if (e.button === 0) mouseDown = true;
   if (e.button === 2) useItem();
 });
-document.addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
+document.addEventListener('mouseup', e => {
+  if (e.button !== 0) return;
+  mouseDown = false;
+  if (mode === 'fish' && fishing) fishing.up();
+});
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => {
   if (!locked) return;
@@ -376,12 +495,16 @@ document.addEventListener('keydown', e => {
   if (!playing) return;
   if (e.code === 'KeyE' && !e.repeat) {
     if (panel) closePanel();
-    else if (locked && nearSpot) openPanel(nearSpot.id);
+    else if (locked && mode === 'fish') {
+      if (fishing.busy()) ui.toast('낚시 중에는 어시장에 갈 수 없어요 (우클릭: 찌 거두기)', 'bad', 1600);
+      else openPanel('fish');
+    } else if (locked && nearSpot) openPanel(nearSpot.id);
     return;
   }
   if (e.code === 'Escape' && panel) { closePanel(); return; }
   const m = /^Digit(\d)$/.exec(e.code);
   if (m && locked) { sel = (Number(m[1]) + 9) % 10; return; }
+  if (mode === 'fish') return;
   if (KEYS[e.code] && locked) { input[KEYS[e.code]] = true; e.preventDefault(); }
 });
 document.addEventListener('keyup', e => { if (KEYS[e.code]) input[KEYS[e.code]] = false; });
@@ -397,21 +520,23 @@ window.addEventListener('beforeunload', () => { if (playing && !dead) { state.sa
 
 // ---------- 핫바 ----------
 function slots() {
-  const tool = state.cur('tool');
+  const tool = state.tool();
   const out = [
-    { type: 'tool', tier: state.lv.tool, name: tool.label },
+    { type: 'tool', tier: state.equip, name: tool.name },
     { type: 'ladder', name: '사다리', count: Infinity },
     { type: 'torch', name: '횃불', count: Infinity },
   ];
-  for (const o of ORE_ORDER) {
-    const n = state.bag[o] || 0;
-    out.push(n || state.found[o] ? { type: 'ore', ore: o, color: ORES[o].color, name: `${ORES[o].name} ×${n}`, count: n, empty: !n } : null);
+  // 가방 속 광석: 비싼 것부터 7칸
+  const ores = ORE_ORDER.filter(o => state.bag[o]).reverse().slice(0, 7);
+  for (const o of ores) {
+    const n = state.bag[o];
+    out.push({ type: 'ore', ore: o, color: ORES[o].color, name: `${ORES[o].name} ×${n} · ${RARITY[ORES[o].rarity].name}`, count: n, rarity: ORES[o].rarity });
   }
-  out.push(null);
+  while (out.length < 10) out.push(null);
   return out;
 }
 
-function heldTool() { return sel === 0 ? state.cur('tool') : HAND; }
+function heldTool() { return sel === 0 ? state.tool() : HAND; }
 
 // ---------- 시설 패널 ----------
 function openPanel(id) {
@@ -457,7 +582,30 @@ function closePanel() {
 }
 
 function onPanelAction(d) {
-  if (d.act === 'upgrade') {
+  if (d.act === 'buypick') {
+    const p = state.nextPick();
+    if (p && state.buyPick()) {
+      sound.upgrade();
+      ui.toast(`${p.name} 구매! 바로 장착했어요`, 'gold', 3000);
+      if (state.allPicks()) ui.toast('곡괭이를 모두 모았다! 지도 탭을 확인해 보세요', 'gold', 5000);
+    } else sound.deny();
+  } else if (d.act === 'equip') {
+    state.equip = Math.min(+d.i, state.pick);
+    sel = 0;
+    sound.place();
+  } else if (d.act === 'buybag') {
+    const b = state.nextBag();
+    if (b && state.buyBag()) { sound.upgrade(); ui.toast(`${b.name} 구매! 이제 ${b.cap}칸`, 'gold'); } else sound.deny();
+  } else if (d.act === 'travel') {
+    travel(+d.map);
+    return;
+  } else if (d.act === 'sellfish') {
+    const r = state.sellFish();
+    if (r.count) { sound.coin(Math.min(30, r.count * 3)); ui.toast(`물고기 ${r.count}마리 판매 +${r.earned.toLocaleString()} G`, 'gold'); }
+  } else if (d.act === 'buyrod') {
+    const r = state.nextRod();
+    if (r && state.buyRod()) { sound.upgrade(); ui.toast(`${r.name} 구매!`, 'gold'); vm.set({ type: 'rod', tier: state.rod }); } else sound.deny();
+  } else if (d.act === 'upgrade') {
     if (state.upgrade(d.key)) {
       sound.upgrade();
       ui.toast(`${state.cur(d.key).label} 강화 완료!`, 'gold');
@@ -490,7 +638,17 @@ function aim() {
   const cp = Math.cos(player.pitch);
   dir.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
   hit = world.raycast(eye, dir, REACH);
-  effects.target(hit);
+  // 보이지 않는 벽(맵 밖 땅·건물)이 더 가까우면 그건 캘 수 없는 곳
+  const wall = world.raycast(eye, dir, REACH, true);
+  wallHit = wall && wall.id === B.BARRIER && (!hit || wall.dist < hit.dist) ? wall : null;
+  if (wallHit) hit = null;
+  const tool = heldTool();
+  hitBad = !!wallHit || (!!hit && hit.id !== B.LADDER && hit.id !== B.TORCH && (BLOCKS[hit.id].hardness > tool.power || isEdge(hit.x, hit.z)));
+  effects.target(hit, hitBad);
+}
+let wallHit = null, hitBad = false;
+function wallName(w) {
+  return w.x < 0 || w.z < 0 || w.x >= WX || w.z >= WZ ? '맵 밖 땅' : '건물';
 }
 
 function deny(msg) {
@@ -501,6 +659,7 @@ function deny(msg) {
 }
 
 function updateMining(dt) {
+  if (mouseDown && wallHit) deny(`${wallName(wallHit)}은(는) 캘 수 없어요`);
   if (!mouseDown || !hit) { mining.key = -1; mining.t = 0; effects.progress(null, 0); return; }
   const key = idx(hit.x, hit.y, hit.z);
   if (key !== mining.key) { mining.key = key; mining.t = 0; mining.sfx = 0; }
@@ -509,10 +668,11 @@ function updateMining(dt) {
 
   if (isEdge(hit.x, hit.z) && hit.id !== B.LADDER && hit.id !== B.TORCH) { deny('여기는 지도 끝이라 캘 수 없어요'); return; }
   if (def.hardness > tool.power) {
+    const need = PICKS.find(p => p.power >= def.hardness);
     deny(def.hardness === Infinity
       ? `${def.name}은(는) 캘 수 없어요`
       : sel !== 0 ? `맨손으로는 무리예요 — 1번 칸의 곡괭이를 드세요`
-        : `${def.name}: 채굴력 ${def.hardness} 필요 (지금 ${tool.power}) — 강화장에서 도구를 강화하세요`);
+        : `${def.name}: 채굴력 ${def.hardness} 필요 (지금 ${tool.power})${need ? ` — 강화소에서 ${need.name} 이상을 사세요` : ''}`);
     return;
   }
   if (def.drop && state.bagFull()) { deny('가방이 가득 찼어요! 마을로 올라가 판매하세요'); return; }
@@ -555,13 +715,97 @@ function breakBlock(def) {
     state.bag[def.drop] = (state.bag[def.drop] || 0) + 1;
     sound.pickup(ore.price);
     ui.pickup(`+1 ${ore.name}`, ore.color);
-    if (!state.found[def.drop]) {
-      state.found[def.drop] = true;
+    const first = !state.found[def.drop];
+    state.found[def.drop] = true;
+    if (ore.rarity >= 2) {
+      // 희귀 광석: 빛기둥 + 화면 번쩍 + 큰 글씨
+      effects.celebrate(x + 0.5, y + 0.5, z + 0.5, ore.color, ore.rarity);
+      effects.kick(0.04 + ore.rarity * 0.025);
+      sound.rare(ore.rarity);
+      rareBanner(ore, first);
+    } else if (first) {
       sound.discover();
       effects.burst(x + 0.5, y + 0.5, z + 0.5, ore.color, 40, 5);
-      ui.toast(`처음 발견! ${ore.name} — 오늘 시세 개당 ${state.price(def.drop)} G`, 'gold', 4000);
+    }
+    if (first) ui.toast(`처음 발견! ${ore.name} — 오늘 시세 개당 ${state.price(def.drop).toLocaleString()} G`, 'gold', 4000);
+  }
+}
+
+let bannerT = 0;
+function rareBanner(ore, first) {
+  const r = RARITY[ore.rarity];
+  const el = $('rarebanner');
+  el.style.setProperty('--rc', ore.rarity === 5 ? '#ff7ad0' : r.color);
+  el.className = `on r${ore.rarity}`;
+  el.querySelector('.rb-rar').textContent = `★ ${r.name} ★`;
+  el.querySelector('.rb-name').textContent = ore.name;
+  el.querySelector('.rb-sub').textContent = `${first ? '처음 발견! · ' : ''}개당 약 ${state.price(ORE_ORDER.find(o => ORES[o] === ore)).toLocaleString()} G`;
+  clearTimeout(bannerT);
+  bannerT = setTimeout(() => el.classList.remove('on'), 1500 + ore.rarity * 400);
+  if (ore.rarity >= 3) {
+    const f = $('rareflash');
+    f.style.background = ore.rarity === 5
+      ? 'radial-gradient(circle, rgba(255,255,255,0.9), rgba(255,120,220,0.5) 40%, rgba(120,160,255,0.3))'
+      : `radial-gradient(circle, rgba(255,255,255,0.6), ${r.color}88 50%, transparent)`;
+    f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  }
+}
+
+// 근처 노출된 희귀 광석이 반짝인다: 주변을 0.4초마다 훑어 목록을 만들고, 매 프레임 그 목록에서 반짝임을 뿌린다
+let rareList = [], scanT = 0, nearRareT = 0, nearRareBest = 0;
+const SPARKLE_R = 10;
+const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+function scanRare() {
+  rareList = [];
+  const px = Math.floor(player.pos.x), py = Math.floor(player.pos.y + 1), pz = Math.floor(player.pos.z);
+  for (let y = py - SPARKLE_R; y <= py + SPARKLE_R; y++)
+    for (let z = pz - SPARKLE_R; z <= pz + SPARKLE_R; z++)
+      for (let x = px - SPARKLE_R; x <= px + SPARKLE_R; x++) {
+        const key = ORE_OF[world.get(x, y, z)];
+        if (!key || ORES[key].rarity < 2) continue;
+        const faces = FACES.filter(f => !isOpaque(world.get(x + f[0], y + f[1], z + f[2])));
+        if (faces.length) rareList.push({ x, y, z, ore: ORES[key], faces });
+      }
+}
+function updateGlints(dt) {
+  if ((scanT -= dt) <= 0) { scanT = 0.4; scanRare(); }
+  let best = null;
+  for (const r of rareList) {
+    const ore = r.ore;
+    if (!best || ore.rarity > best.rarity) best = ore;
+    const rate = ore.rarity === 5 ? 14 : 1.2 + ore.rarity * 1.3;
+    if (Math.random() > dt * rate) continue;
+    const f = r.faces[Math.floor(Math.random() * r.faces.length)];
+    const gx = r.x + 0.5 + f[0] * 0.53 + (f[0] ? 0 : Math.random() - 0.5);
+    const gy = r.y + 0.5 + f[1] * 0.53 + (f[1] ? 0 : Math.random() - 0.5);
+    const gz = r.z + 0.5 + f[2] * 0.53 + (f[2] ? 0 : Math.random() - 0.5);
+    const col = ore.rarity === 5 ? new THREE.Color().setHSL(Math.random(), 1, 0.65) : ore.color;
+    effects.glint(gx, gy, gz, col, 0.5 + ore.rarity * 0.25, 0.6 + ore.rarity * 0.15);
+  }
+  if (best && best.rarity >= 4) {
+    nearRareT = 1;
+    if (best.rarity > nearRareBest) {
+      nearRareBest = best.rarity;
+      const el = $('nearrare');
+      el.textContent = best.rarity === 5 ? '✦ 어딘가에서 무지갯빛이 강렬하게 새어 나온다… ✦' : `✦ 근처에서 ${best.name}의 빛이 반짝인다 ✦`;
+      el.style.color = best.rarity === 5 ? '#ff9ae0' : RARITY[best.rarity].color;
+      el.classList.add('on');
+      sound.shimmer(best.rarity);
     }
   }
+}
+function tickNearRare(dt) {
+  if (nearRareT > 0 && (nearRareT -= dt) <= 0) { nearRareBest = 0; $('nearrare').classList.remove('on'); }
+}
+
+// 낚시: 잡았을 때
+function onCatch(kind, size, rarity) {
+  if (rarity >= 3) {
+    const f = $('rareflash');
+    f.style.background = `radial-gradient(circle, rgba(255,255,255,0.7), ${RARITY[rarity].color}88 50%, transparent)`;
+    f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  }
+  autosave();
 }
 
 // 우클릭: 든 아이템 쓰기
@@ -650,12 +894,16 @@ function goalText(depth) {
   if (depth > 2 && state.oxygen < o2 * 0.3) return '산소 부족! 지금 지상으로 올라가세요';
   if (state.bagFull()) return '가방이 가득! 마을 판매대에서 광석을 파세요';
   if (state.maxDepth < 3) return '뒷산 절벽의 광산 입구로 들어가 보자';
-  const nx = state.next('tool');
+  const nx = state.nextPick();
   if (nx) {
-    const lack = state.missing(nx.cost);
-    return lack.length ? `다음 목표 · ${nx.label}: ${lack.join(', ')} 더 필요` : `${nx.label} 강화 가능! 강화장으로 가세요`;
+    const lack = nx.price - state.gold;
+    return lack > 0 ? `다음 목표 · ${nx.name} (${nx.price.toLocaleString()} G) — ${lack.toLocaleString()} G 더 필요` : `${nx.name} 구매 가능! 강화소로 가세요`;
   }
-  return '다음 목표 · 열암층 깊은 곳의 다이아몬드를 찾아라';
+  if (!state.unlocked[1]) {
+    const need = MAPS[1].need.gold - state.gold;
+    return need > 0 ? `다음 목표 · ${MAPS[1].name} 가는 길: ${need.toLocaleString()} G 더 모으기` : `${MAPS[1].name}로 떠날 수 있어요! 강화소 → 지도`;
+  }
+  return '다음 목표 · 별의 심장을 찾아라 (강화소 → 지도에서 호수로 갈 수 있어요)';
 }
 
 // ---------- 메인 루프 ----------
@@ -707,8 +955,8 @@ function step(dt) {
 
   state.tick(dt);
   denyCd -= dt;
-  saveTimer += dt;
-  if (saveTimer > 20) { saveTimer = 0; state.save(world); }
+  updateGlints(dt);
+  tickNearRare(dt);
 }
 
 // 가까운 횃불에 조명 배정
@@ -766,12 +1014,16 @@ function updateHud() {
   const o2max = state.cur('oxygen').sec;
   const tool = heldTool();
   let target = '';
-  if (hit) {
+  if (wallHit) target = `⛔ ${wallName(wallHit)} · 캘 수 없음`;
+  else if (hit) {
     const def = BLOCKS[hit.id];
-    target = def.hardness > tool.power
-      ? `${def.name} · ${def.hardness === Infinity ? '캘 수 없음' : `채굴력 ${def.hardness} 필요`}`
+    target = isEdge(hit.x, hit.z) && hit.id !== B.LADDER && hit.id !== B.TORCH ? `⛔ ${def.name} · 지도 끝이라 캘 수 없음`
+      : def.hardness === Infinity ? `⛔ ${def.name} · 캘 수 없음`
+      : def.hardness > tool.power ? `🔒 ${def.name} · 채굴력 ${def.hardness} 필요 (지금 ${tool.power})`
       : def.name;
   }
+  ui.cls('crosshair', 'no', hitBad);
+  ui.cls('target', 'no', hitBad);
   const danger = Math.max(
     depth > 2 ? THREE.MathUtils.clamp(1 - state.oxygen / (o2max * 0.3), 0, 1) * 0.75 : 0,
     THREE.MathUtils.clamp(1 - state.health / 40, 0, 1) * 0.6,
@@ -779,9 +1031,9 @@ function updateHud() {
   const s = slots();
   ui.hotbar(s, sel);
   const cur = s[sel];
-  const t = state.cur('tool');
+  const t = state.tool();
   const names = {
-    0: [`${t.label}`, `채굴력 ${t.power} · 속도 ×${t.speed}`],
+    0: [`${t.name}`, `채굴력 ${t.power} · 속도 ×${t.speed}`],
     1: ['사다리 (무제한)', '우클릭: 벽에 설치'],
     2: ['횃불 (무제한)', '우클릭: 바닥이나 벽에 설치'],
   };
@@ -799,6 +1051,13 @@ function updateHud() {
   });
 }
 
+let fishHudT = 0;
+function updateFishHud() {
+  if ((fishHudT -= 1) > 0) return;
+  fishHudT = 10;
+  $('fh-net').innerHTML = `어망 <b>${state.fishCount()}</b>마리 · 약 <b>${state.fishValue().toLocaleString()} G</b><br>🎣 ${RODS[state.rod].name}`;
+}
+
 // 메뉴 카메라: 마을 위에서 산과 광산 입구를 천천히 둘러본다
 function menuCamera(t) {
   const a = Math.sin(t * 0.06) * 0.5;
@@ -812,7 +1071,7 @@ function menuCamera(t) {
 if (location.search.includes('debug')) {
   window.dc = {
     get state() { return state; }, get player() { return player; }, get world() { return world; },
-    get hit() { return hit; }, renderer, scene, composer, bloom, input, start: startGame, openPanel, closePanel, onPanelAction, Storage, vm,
+    get hit() { return hit; }, get fishing() { return fishing; }, get mode() { return mode; }, travel, setMode, autosave, renderer, scene, composer, bloom, input, start: startGame, openPanel, closePanel, onPanelAction, Storage, vm,
     setLocked(v) { locked = v; }, setMouse(v) { mouseDown = v; }, setSel(v) { sel = v; }, useItem,
     simulate(sec) { for (let t = 0; t < sec; t += 1 / 60) { clock += 1 / 60; step(1 / 60); world.update(); } },
   };
@@ -825,7 +1084,15 @@ function frame(now) {
   last = now;
   clock += dt;
   village.update(dt);
-  if (playing) {
+  if (playing && mode === 'fish') {
+    fishing.update(dt, locked && !panel);
+    bloom.strength = 0.32;
+    renderer.toneMappingExposure = 1.1;
+    vm.set({ type: 'rod', tier: state.rod });
+    vm.update(dt, { rod: fishing.rodPose, light: 1, moving: false });
+    updateFishHud();
+    ui.hud({ gold: state.gold, day: state.day, fishOnly: true });
+  } else if (playing) {
     if (locked && !panel && !dead) step(dt);
     world.update();
     updateLook(dt);
@@ -833,6 +1100,11 @@ function frame(now) {
   } else if (inMenu) {
     menuCamera(clock);
   }
+  if (playing && !dead) {
+    saveTimer += dt;
+    if (saveTimer > 10) { saveTimer = 0; autosave(); }
+  }
+  if (mode === 'fish') { adaptResolution(dt); composer.render(); return; }
   updateTorchLights(clock);
   // 지상에서는 발밑 깊은 곳을, 지하에서는 안개 너머를 그리지 않는다
   const surface = camera.position.y > SURF - 1;

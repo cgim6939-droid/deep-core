@@ -1,6 +1,8 @@
 // 1인칭 손에 든 도구. 별도 장면으로 그려서 벽에 파묻히지 않는다.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PICKS } from './items.js';
+import { RODS } from './fish.js';
 
 function woodTexture(base = '#8a5a30') {
   const cv = document.createElement('canvas');
@@ -34,14 +36,20 @@ function leatherTexture() {
   return t;
 }
 
-const TIERS = [
-  { kind: 'pick', head: '#6f6258', rough: 0.75, metal: 0.6, wood: '#7a5530', collar: '#4a3f38', grip: 'rope' },
-  { kind: 'pick', head: '#b9c1ca', rough: 0.32, metal: 0.95, wood: '#8a5a30', collar: '#3a3d42', grip: 'leather' },
-  { kind: 'pick', head: '#cfe0f0', rough: 0.18, metal: 1, wood: '#5a3520', collar: '#d9a83a', grip: 'leather', edge: '#e8f6ff' },
-  { kind: 'drill', body: '#e0a21a', bit: '#9aa3ad' },
-  { kind: 'drill', body: '#3a2a2a', bit: '#d9b45a', trim: '#ffcf4a' },
-  { kind: 'laser', body: '#e8ecf2', glow: '#4af0ff' },
-];
+// 반짝이는 점 (보석 곡괭이 주변에 떠다님)
+function sparkTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  c.fillStyle = 'rgba(255,255,255,0.9)';
+  c.fillRect(30, 4, 4, 56); c.fillRect(4, 30, 56, 4);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 const smooth = t => t * t * (3 - 2 * t);
 // 곡괭이 휘두르기 곡선 (p: 0~1)
@@ -102,7 +110,8 @@ export class ViewModel {
   // ---------- 모델 ----------
   makePick(t) {
     const g = new THREE.Group();
-    const headMat = this.mat({ color: t.head, metalness: t.metal, roughness: t.rough });
+    const headMat = this.mat({ color: t.head, metalness: t.metal, roughness: t.rough,
+      ...(t.glow ? { emissive: t.glow, emissiveIntensity: 0.55 } : {}) });
     // 초승달 모양 곡괭이 머리 (모서리를 둥글게 깎아 낸다)
     const s = new THREE.Shape();
     s.moveTo(-0.36, -0.12);
@@ -156,94 +165,62 @@ export class ViewModel {
     pommel.scale.y = 0.6; pommel.position.y = -0.66;
     g.add(pommel);
     // 손이 잡는 지점(-0.5)이 원점에 오게
+    // 보석 곡괭이: 머리 주변에 반짝이는 별빛
+    const sparks = [];
+    if (t.gem) {
+      this.sparkTex = this.sparkTex || sparkTexture();
+      for (let i = 0; i < (t.rainbow ? 7 : 4); i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkTex, color: new THREE.Color(t.glow).multiplyScalar(2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        sp.userData = { a: Math.random() * 6.28, r: 0.12 + Math.random() * 0.22, sp: 0.6 + Math.random() * 1.2, y: -0.06 + Math.random() * 0.12 };
+        g.add(sp);
+        sparks.push(sp);
+      }
+    }
     const pivot = new THREE.Group();
     g.position.y = 0.5;
     pivot.add(g);
-    pivot.userData = { base: { rx: -0.35, ry: -0.35, rz: 0.32 }, swingAxis: 'pick' };
+    pivot.userData = { base: { rx: -0.35, ry: -0.35, rz: 0.32 }, swingAxis: 'pick', sparks, headMat, rainbow: !!t.rainbow };
     return pivot;
   }
 
-  makeDrill(t) {
+  // 낚싯대: 손잡이 + 릴 + 휘어지는 낚싯대 (tip 이 낚싯줄 시작점)
+  makeRod(r) {
     const g = new THREE.Group();
-    const body = this.mat({ color: t.body, metalness: 0.3, roughness: 0.4 });
-    const dark = this.mat({ color: '#2a2c30', metalness: 0.6, roughness: 0.5 });
-    const trim = this.mat({ color: t.trim || '#c8ccd2', metalness: 1, roughness: 0.25 });
-    // 몸통 (앞쪽 -z)
-    const casing = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.2, 8, 20), body);
-    casing.rotation.x = Math.PI / 2;
-    g.add(casing);
-    for (const z of [-0.08, 0.0, 0.08]) {
-      const vent = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.006, 8, 24), dark);
-      vent.position.z = z;
-      g.add(vent);
+    const rodMat = this.mat({ color: r.color, metalness: 0.4, roughness: 0.35 });
+    const dark = this.mat({ color: '#1e1e22', metalness: 0.6, roughness: 0.4 });
+    const cork = this.mat({ color: '#b08a5a', roughness: 0.9 });
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.22, 14), cork);
+    handle.position.y = -0.05;
+    g.add(handle);
+    const reel = new THREE.Group();
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.035, 20), this.mat({ color: '#c8ccd2', metalness: 1, roughness: 0.25 }));
+    drum.rotation.z = Math.PI / 2;
+    reel.add(drum);
+    const crank = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.06, 0.008), dark);
+    crank.position.set(0.025, 0.02, 0);
+    reel.add(crank);
+    reel.position.set(0.035, 0.05, 0.03);
+    g.add(reel);
+    // 휘어지는 대: 여러 마디를 이어 붙여 끝이 휜다
+    const segs = [];
+    let parent = g, len = 0.16;
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Group();
+      seg.position.y = i === 0 ? 0.07 : len;
+      const rad = 0.014 - i * 0.002;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.85, rad, len, 10), rodMat);
+      m.position.y = len / 2;
+      seg.add(m);
+      parent.add(seg);
+      segs.push(seg);
+      parent = seg;
     }
-    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.06, 20), trim);
-    nose.rotation.x = Math.PI / 2; nose.position.z = -0.17;
-    g.add(nose);
-    // 손잡이 + 방아쇠
-    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.14, 6, 12), dark);
-    grip.position.set(0, -0.12, 0.06); grip.rotation.x = 0.3;
-    g.add(grip);
-    const trig = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.04, 0.02), trim);
-    trig.position.set(0, -0.06, 0.0);
-    g.add(trig);
-    // 회전하는 비트: 원뿔 + 나선 홈
-    const bit = new THREE.Group();
-    const bitMat = this.mat({ color: t.bit, metalness: 1, roughness: 0.2 });
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.22, 24), bitMat);
-    cone.rotation.x = -Math.PI / 2; cone.position.z = -0.11;
-    bit.add(cone);
-    const pts = [];
-    for (let i = 0; i <= 80; i++) {
-      const k = i / 80, a = k * Math.PI * 7, r = 0.042 * (1 - k) + 0.003;
-      pts.push(new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -k * 0.22));
-    }
-    const flute = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.007, 6), bitMat);
-    bit.add(flute);
-    bit.position.z = -0.2;
-    g.add(bit);
-    g.userData.bit = bit;
+    const tip = new THREE.Object3D();
+    tip.position.y = len;
+    parent.add(tip);
     const pivot = new THREE.Group();
-    g.position.set(-0.16, 0.3, 0.05);
     pivot.add(g);
-    pivot.userData = { base: { rx: 0.05, ry: 0.12, rz: 0 }, swingAxis: 'drill', bit };
-    return pivot;
-  }
-
-  makeLaser(t) {
-    const g = new THREE.Group();
-    const body = this.mat({ color: t.body, metalness: 0.5, roughness: 0.2 });
-    const dark = this.mat({ color: '#20242c', metalness: 0.7, roughness: 0.3 });
-    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(t.glow).multiplyScalar(2.5) });
-    const shell = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.24, 8, 24), body);
-    shell.rotation.x = Math.PI / 2;
-    g.add(shell);
-    for (const s of [-1, 1]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.05, 0.16), dark);
-      fin.position.set(s * 0.058, 0.02, 0.02); fin.rotation.z = s * 0.3;
-      g.add(fin);
-    }
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.01, 0.2), glow);
-    stripe.position.set(0, 0.056, 0.0);
-    g.add(stripe);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 10, 28), glow);
-    ring.position.z = -0.19;
-    g.add(ring);
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 10), glow);
-    lens.position.z = -0.19;
-    g.add(lens);
-    const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.12, 6, 12), dark);
-    grip.position.set(0, -0.11, 0.07); grip.rotation.x = 0.35;
-    g.add(grip);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.012, 2, 10, 1, true),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(t.glow).multiplyScalar(3), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-    beam.rotation.x = Math.PI / 2; beam.position.z = -1.2;
-    beam.visible = false;
-    g.add(beam);
-    const pivot = new THREE.Group();
-    g.position.set(-0.16, 0.3, 0.05);
-    pivot.add(g);
-    pivot.userData = { base: { rx: 0.04, ry: 0.1, rz: 0 }, swingAxis: 'laser', beam, lens, ring };
+    pivot.userData = { base: { rx: -0.55, ry: -0.25, rz: 0.12 }, swingAxis: 'rod', segs, tip, reel: crank };
     return pivot;
   }
 
@@ -309,10 +286,9 @@ export class ViewModel {
     this.cur = null;
     if (!item) return;
     if (!this.items[key]) {
-      if (item.type === 'tool') {
-        const t = TIERS[Math.min(item.tier, TIERS.length - 1)];
-        this.items[key] = t.kind === 'pick' ? this.makePick(t) : t.kind === 'drill' ? this.makeDrill(t) : this.makeLaser(t);
-      } else if (item.type === 'ladder') this.items[key] = this.makeLadder();
+      if (item.type === 'tool') this.items[key] = this.makePick(PICKS[Math.min(item.tier, PICKS.length - 1)].look);
+      else if (item.type === 'rod') this.items[key] = this.makeRod(RODS[Math.min(item.tier, RODS.length - 1)]);
+      else if (item.type === 'ladder') this.items[key] = this.makeLadder();
       else if (item.type === 'torch') this.items[key] = this.makeTorch();
       else this.items[key] = this.makeOre(item.color);
     }
@@ -323,10 +299,19 @@ export class ViewModel {
 
   placed() { this.placeT = 0; }
 
+  // 낚싯대 끝의 화면 좌표(NDC). 메인 카메라로 되돌려 낚싯줄 시작점을 구한다.
+  rodTipNDC(out) {
+    const c = this.cur;
+    if (!c || !c.userData.tip) return null;
+    this.scene.updateMatrixWorld();
+    c.userData.tip.getWorldPosition(out);
+    return out.project(this.camera);
+  }
+
   resize(aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
 
   // light: 0(어두움)~1(지상), warm: 지하일수록 따뜻한 램프 빛
-  update(dt, { mining, speed = 1, moving, light }) {
+  update(dt, { mining, speed = 1, moving, light, rod }) {
     this.time += dt;
     const c = this.cur;
     this.hemi.intensity = THREE.MathUtils.lerp(0.35, 1.2, light);
@@ -362,18 +347,27 @@ export class ViewModel {
       px += (lift * 0.02 - strike * 0.12) * k;   // 찍을 때 날 끝이 조준점으로
       py += (lift * 0.1 + strike * 0.24) * k + shake * 0.012 * k;
       pz += (lift * 0.03 - strike * 0.18) * k;
-    } else if (u.swingAxis === 'drill') {
-      this.spin += dt * (mining ? 40 : 2);
-      u.bit.rotation.z = this.spin;
-      if (mining) { px += (Math.random() - 0.5) * 0.006; py += (Math.random() - 0.5) * 0.006; pz += 0.02; }
-    } else if (u.swingAxis === 'laser') {
-      u.beam.visible = mining;
-      if (mining) {
-        u.beam.scale.x = u.beam.scale.z = 0.8 + Math.random() * 0.5;
-        px += (Math.random() - 0.5) * 0.002;
+      // 보석 곡괭이 반짝임, 별의 곡괭이는 무지개빛
+      for (const sp of u.sparks) {
+        const d = sp.userData;
+        d.a += dt * d.sp;
+        sp.position.set(Math.cos(d.a) * d.r, 0.02 + d.y + Math.sin(d.a * 1.7) * 0.04, Math.sin(d.a) * 0.05);
+        const tw = 0.5 + 0.5 * Math.sin(this.time * 5 + d.a * 3);
+        sp.scale.setScalar(0.02 + tw * 0.05);
+        if (u.rainbow) sp.material.color.setHSL((this.time * 0.3 + d.a * 0.1) % 1, 1, 0.75);
       }
-      const pulse = 1 + Math.sin(this.time * 6) * 0.15 + (mining ? 0.5 : 0);
-      u.lens.scale.setScalar(pulse);
+      if (u.rainbow) u.headMat.emissive.setHSL((this.time * 0.15) % 1, 1, 0.5);
+    } else if (u.swingAxis === 'rod') {
+      // rod: { charge 0~1 당기기, cast 0~1 던지는 중, bend 0~1 휘어짐, reeling }
+      const r = rod || {};
+      const charge = r.charge || 0, bend = r.bend || 0;
+      rx += charge * 0.95;                       // 힘 모으면 뒤로 젖힘
+      if (r.cast > 0) rx -= Math.sin(Math.min(1, r.cast) * Math.PI) * 1.1; // 휙 던짐
+      rx -= bend * 0.25;
+      py += charge * 0.04;
+      if (bend > 0.05) { px += (Math.random() - 0.5) * 0.01 * bend; py += (Math.random() - 0.5) * 0.01 * bend; }
+      u.segs.forEach((sg, i) => { sg.rotation.x = -bend * (0.05 + i * 0.07) - charge * 0.02 * i; });
+      if (r.reeling) u.reel.parent.rotation.x += dt * 18;
     } else {
       rx -= pl * 0.6;
       pz -= pl * 0.1;

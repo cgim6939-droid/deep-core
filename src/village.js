@@ -660,7 +660,7 @@ function buildForge(smokes, lights) {
   lean.rotation.x = 0.22;
   lean.position.set(0, 3.35, fz + LZ / 2 + 0.1);
   g.add(lean);
-  const sign = signBoard('강화장', 3.0, { bg: '#7a2a1c', icon: '⚒' });
+  const sign = signBoard('강화소', 3.0, { bg: '#7a2a1c', icon: '⚒' });
   sign.position.set(0, 3.45, fz + LZ + 0.3);
   sign.rotation.x = -0.15;
   g.add(sign);
@@ -1022,9 +1022,14 @@ export function buildVillage(scene) {
       g.add(r);
     }
   };
-  fence(0.6, 0.6, 47.4, 0.6);
-  fence(0.6, 0.6, 0.6, 21);
-  fence(47.4, 0.6, 47.4, 21);
+  // 가운데를 비워 문을 낸다 (바깥 언덕으로 나갈 수 있다)
+  fence(0.6, 0.6, 21.5, 0.6); fence(26.5, 0.6, 47.4, 0.6);
+  fence(0.6, 0.6, 0.6, 8.5); fence(0.6, 13.5, 0.6, 21);
+  fence(47.4, 0.6, 47.4, 8.5); fence(47.4, 13.5, 47.4, 21);
+  for (const [x, z] of [[21.5, 0.6], [26.5, 0.6], [0.6, 8.5], [0.6, 13.5], [47.4, 8.5], [47.4, 13.5]]) {
+    g.add(box(0.22, 1.5, 0.22, M.timber, x, SURF + 0.75, z, 0.5));   // 문기둥
+    g.add(box(0.3, 0.1, 0.3, M.timber, x, SURF + 1.52, z, 0.5));
+  }
 
   mergeStatic(g);
   scene.add(g);

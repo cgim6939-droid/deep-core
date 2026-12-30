@@ -1,101 +1,55 @@
-// 진행 상태, 강화 데이터, 경제(시세), 저장
+// 진행 상태, 경제(시세), 저장
 import { ORES, ORE_ORDER } from './blocks.js';
+import { PICKS, BAGS, GEAR } from './items.js';
+import { FISH, FISH_ORDER, RODS } from './fish.js';
+import { MAPS } from './maps.js';
 import { Storage } from './storage.js';
 import { WORLD_VERSION } from './worldgen.js';
-
-// 강화장 데이터. levels[0]은 시작 장비, 이후 단계마다 cost가 붙는다.
-export const UPG = {
-  tool: {
-    name: '도구',
-    levels: [
-      { label: '낡은 곡괭이', power: 2, speed: 1.0 },
-      { label: '강철 곡괭이', power: 3, speed: 1.3, cost: { gold: 80, ore: { copper: 4 } } },
-      { label: '정련 곡괭이', power: 3, speed: 1.8, cost: { gold: 220, ore: { iron: 5 } } },
-      { label: '채굴 드릴', power: 4, speed: 2.4, cost: { gold: 550, ore: { iron: 10 } } },
-      { label: '강화 드릴', power: 5, speed: 3.0, cost: { gold: 1300, ore: { gold: 6 } } },
-      { label: '레이저 커터', power: 6, speed: 4.2, cost: { gold: 3200, ore: { diamond: 4 } } },
-    ],
-    info: l => `채굴력 ${l.power} · 속도 ×${l.speed}`,
-  },
-  bag: {
-    name: '가방',
-    levels: [
-      { label: '천 가방', cap: 16 },
-      { label: '가죽 가방', cap: 26, cost: { gold: 40 } },
-      { label: '광부 배낭', cap: 38, cost: { gold: 130 } },
-      { label: '강화 배낭', cap: 52, cost: { gold: 320, ore: { iron: 3 } } },
-      { label: '대형 배낭', cap: 72, cost: { gold: 750, ore: { crystal: 3 } } },
-      { label: '차원 배낭', cap: 99, cost: { gold: 1600, ore: { gold: 3 } } },
-    ],
-    info: l => `광석 ${l.cap}개`,
-  },
-  oxygen: {
-    name: '산소통',
-    levels: [
-      { label: '작은 산소통', sec: 150 },
-      { label: '산소통', sec: 220, cost: { gold: 50 } },
-      { label: '큰 산소통', sec: 300, cost: { gold: 160 } },
-      { label: '압축 산소통', sec: 420, cost: { gold: 380, ore: { iron: 4 } } },
-      { label: '수정 산소통', sec: 560, cost: { gold: 850, ore: { crystal: 4 } } },
-      { label: '무한 호흡기', sec: 780, cost: { gold: 1700, ore: { gold: 4 } } },
-    ],
-    info: l => `${l.sec}초`,
-  },
-  lamp: {
-    name: '헤드램프',
-    levels: [
-      { label: '촛불 램프', range: 13 },
-      { label: '기름 램프', range: 17, cost: { gold: 40 } },
-      { label: '전기 램프', range: 22, cost: { gold: 140 } },
-      { label: '탐조등', range: 28, cost: { gold: 340, ore: { copper: 6 } } },
-      { label: '수정 탐조등', range: 36, cost: { gold: 800, ore: { crystal: 3 } } },
-    ],
-    info: l => `시야 ${l.range}m`,
-  },
-  suit: {
-    name: '작업복',
-    levels: [
-      { label: '작업복', safe: 5 },
-      { label: '덧댄 작업복', safe: 8, cost: { gold: 60 } },
-      { label: '충격 흡수복', safe: 12, cost: { gold: 190 } },
-      { label: '강화 슈트', safe: 18, cost: { gold: 460, ore: { iron: 4 } } },
-      { label: '중력 슈트', safe: 28, cost: { gold: 1100, ore: { gold: 3 } } },
-    ],
-    info: l => `${l.safe}m까지 낙하 안전`,
-  },
-};
-export const UPG_ORDER = ['tool', 'bag', 'oxygen', 'lamp', 'suit'];
-
 
 export class GameState {
   constructor(seed) {
     this.seed = seed;
     this.gold = 0;
     this.day = 1;
-    this.lv = { tool: 0, bag: 0, oxygen: 0, lamp: 0, suit: 0 };
+    this.pick = 0;      // 가진 곡괭이 중 가장 좋은 것 (0~9, 차례로 산다)
+    this.equip = 0;     // 들고 있는 곡괭이
+    this.bagLv = 0;
+    this.lv = { oxygen: 0, lamp: 0, suit: 0 };
     this.bag = {};
     this.market = {};   // 판매량에 따른 시세 하락 (0.6~1)
     this.dayMod = {};   // 오늘의 시세 변동 (±15%)
     this.maxDepth = 0;
     this.found = {};    // 처음 발견한 광석
+    this.map = 0;       // 지금 있는 지역 (0 광산 마을, 1 낚시터)
+    this.unlocked = { 0: true };
+    // 낚시
+    this.rod = 0;
+    this.fish = {};     // 어망 속 물고기 { 종류: [크기cm, ...] }
+    this.fishLog = {};  // 도감 { 종류: { n, best } }
     this.health = 100;
     this.oxygen = this.cur('oxygen').sec;
-    for (const o of ORE_ORDER) this.market[o] = 1;
+    for (const o of [...ORE_ORDER, ...FISH_ORDER]) this.market[o] = 1;
     this.rollDay();
   }
 
-  cur(key) { return UPG[key].levels[this.lv[key]]; }
-  next(key) { return UPG[key].levels[this.lv[key] + 1] || null; }
+  // ---- 장비 ----
+  cur(key) { return GEAR[key].levels[this.lv[key]]; }
+  next(key) { return GEAR[key].levels[this.lv[key] + 1] || null; }
+  tool() { return PICKS[this.equip]; }
+  nextPick() { return PICKS[this.pick + 1] || null; }
+  nextBag() { return BAGS[this.bagLv + 1] || null; }
+  allPicks() { return this.pick === PICKS.length - 1; }
 
   bagCount() { return Object.values(this.bag).reduce((a, b) => a + b, 0); }
-  bagCap() { return this.cur('bag').cap; }
+  bagCap() { return BAGS[this.bagLv].cap; }
   bagFull() { return this.bagCount() >= this.bagCap(); }
   bagValue() { return ORE_ORDER.reduce((s, o) => s + (this.bag[o] || 0) * this.price(o), 0); }
 
   rollDay() {
-    for (const o of ORE_ORDER) this.dayMod[o] = 0.85 + Math.random() * 0.3;
+    for (const o of [...ORE_ORDER, ...FISH_ORDER]) this.dayMod[o] = 0.85 + Math.random() * 0.3;
   }
 
+  // 광석 시세
   price(ore) {
     return Math.max(1, Math.round(ORES[ore].price * this.dayMod[ore] * this.market[ore]));
   }
@@ -106,7 +60,7 @@ export class GameState {
     const count = Math.min(have, n);
     for (let i = 0; i < count; i++) {
       earned += this.price(ore);
-      this.market[ore] = Math.max(0.6, this.market[ore] * 0.97);
+      this.market[ore] = Math.max(0.6, this.market[ore] * 0.98);
     }
     this.bag[ore] = have - count;
     if (!this.bag[ore]) delete this.bag[ore];
@@ -116,18 +70,18 @@ export class GameState {
 
   // 시세는 시간이 지나면 천천히 회복 (분당 +3%)
   tick(dt) {
-    for (const o of ORE_ORDER) this.market[o] = Math.min(1, this.market[o] + dt * 0.03 / 60);
+    for (const o in this.market) this.market[o] = Math.min(1, this.market[o] + dt * 0.03 / 60);
   }
 
   sleep() {
     this.day += 1;
-    for (const o of ORE_ORDER) this.market[o] = 1;
+    for (const o in this.market) this.market[o] = 1;
     this.rollDay();
   }
 
   missing(cost) {
     const lack = [];
-    if (this.gold < cost.gold) lack.push(`골드 ${cost.gold - this.gold}`);
+    if (this.gold < cost.gold) lack.push(`골드 ${(cost.gold - this.gold).toLocaleString()}`);
     for (const [o, n] of Object.entries(cost.ore || {})) {
       const have = this.bag[o] || 0;
       if (have < n) lack.push(`${ORES[o].name} ${n - have}`);
@@ -148,26 +102,126 @@ export class GameState {
     return true;
   }
 
+  buyPick() {
+    const nx = this.nextPick();
+    if (!nx || this.gold < nx.price) return false;
+    this.gold -= nx.price;
+    this.pick += 1;
+    this.equip = this.pick;
+    return true;
+  }
+
+  buyBag() {
+    const nx = this.nextBag();
+    if (!nx || this.gold < nx.price) return false;
+    this.gold -= nx.price;
+    this.bagLv += 1;
+    return true;
+  }
+
+  // ---- 지역 ----
+  mapReq(id) {
+    const need = MAPS[id].need;
+    if (!need) return { ok: true, picks: 0, gold: 0 };
+    const picks = this.pick + 1;
+    return { ok: picks >= need.picks && this.gold >= need.gold, picks, gold: this.gold, need };
+  }
+  canTravel(id) { return !!this.unlocked[id] || this.mapReq(id).ok; }
+
+  // ---- 낚시 ----
+  fishPrice(kind, size) {
+    const f = FISH[kind];
+    const sizeMul = size / ((f.size[0] + f.size[1]) / 2);
+    return Math.max(1, Math.round(f.price * sizeMul * this.dayMod[kind] * this.market[kind]));
+  }
+  fishCount() { return Object.values(this.fish).reduce((a, l) => a + l.length, 0); }
+  fishValue() {
+    let s = 0;
+    for (const [k, l] of Object.entries(this.fish)) for (const size of l) s += this.fishPrice(k, size);
+    return s;
+  }
+  addFish(kind, size) {
+    (this.fish[kind] || (this.fish[kind] = [])).push(size);
+    const log = this.fishLog[kind] || { n: 0, best: 0 };
+    const isNew = log.n === 0;
+    const record = size > log.best;
+    log.n += 1;
+    log.best = Math.max(log.best, size);
+    this.fishLog[kind] = log;
+    return { isNew, record };
+  }
+  sellFish() {
+    let earned = 0, count = 0;
+    for (const [k, l] of Object.entries(this.fish)) {
+      for (const size of l) {
+        earned += this.fishPrice(k, size);
+        this.market[k] = Math.max(0.6, this.market[k] * 0.985);
+        count++;
+      }
+    }
+    this.fish = {};
+    this.gold += earned;
+    return { count, earned };
+  }
+  nextRod() { return RODS[this.rod + 1] || null; }
+  buyRod() {
+    const nx = this.nextRod();
+    if (!nx || this.gold < nx.price) return false;
+    this.gold -= nx.price;
+    this.rod += 1;
+    return true;
+  }
+
   serialize(world) {
     return {
-      v: WORLD_VERSION,
-      seed: this.seed, gold: this.gold, day: this.day, lv: this.lv, bag: this.bag,
+      v: WORLD_VERSION, sv: 3,
+      seed: this.seed, gold: this.gold, day: this.day,
+      pick: this.pick, equip: this.equip, bagLv: this.bagLv, lv: this.lv, bag: this.bag,
       market: this.market, dayMod: this.dayMod, maxDepth: this.maxDepth, found: this.found,
-      world: world.serialize(),
+      map: this.map, unlocked: this.unlocked, rod: this.rod, fish: this.fish, fishLog: this.fishLog,
+      world: world ? world.serialize() : null,
     };
   }
 
   save(world) { return Storage.save(this.serialize(world)); }
 
-  // raw: 저장 데이터. 맵 구조가 바뀐 예전 저장은 지형만 새로 만들고 골드·강화·광석은 그대로 둔다.
+  // raw: 저장 데이터. 맵 구조가 바뀐 예전 저장은 지형만 새로 만들고 골드·장비·광석은 그대로 둔다.
   static fromSave(raw) {
     if (!raw) return null;
     const s = new GameState(raw.seed);
+    const lv = raw.lv || {};
+    const num = (v, max, d = 0) => Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : d;
     Object.assign(s, {
-      gold: raw.gold || 0, day: raw.day || 1, lv: { ...s.lv, ...raw.lv }, bag: raw.bag || {},
-      market: { ...s.market, ...raw.market }, dayMod: { ...s.dayMod, ...raw.dayMod },
-      maxDepth: raw.maxDepth || 0, found: raw.found || {},
+      gold: Math.max(0, Math.floor(raw.gold || 0)), day: raw.day || 1,
+      // 예전 저장(sv 없음)은 lv.tool / lv.bag 단계를 그대로 곡괭이·가방 단계로 옮긴다
+      pick: num(raw.sv ? raw.pick : lv.tool, PICKS.length - 1),
+      bagLv: num(raw.sv ? raw.bagLv : lv.bag, BAGS.length - 1),
+      lv: {
+        oxygen: num(lv.oxygen, GEAR.oxygen.levels.length - 1),
+        lamp: num(lv.lamp, GEAR.lamp.levels.length - 1),
+        suit: num(lv.suit, GEAR.suit.levels.length - 1),
+      },
+      bag: {}, market: { ...s.market }, dayMod: { ...s.dayMod },
+      maxDepth: raw.maxDepth || 0, found: {},
+      map: num(raw.map, MAPS.length - 1),
+      unlocked: { ...s.unlocked, ...(raw.unlocked || {}) },
+      rod: num(raw.rod, RODS.length - 1),
+      fish: {}, fishLog: {},
     });
+    s.equip = num(raw.sv ? raw.equip : s.pick, s.pick, s.pick);
+    for (const o of ORE_ORDER) {
+      if (raw.bag && raw.bag[o] > 0) s.bag[o] = Math.floor(raw.bag[o]);
+      if (raw.found && raw.found[o]) s.found[o] = true;
+    }
+    for (const k of [...ORE_ORDER, ...FISH_ORDER]) {
+      if (raw.market && Number.isFinite(raw.market[k])) s.market[k] = raw.market[k];
+      if (raw.dayMod && Number.isFinite(raw.dayMod[k])) s.dayMod[k] = raw.dayMod[k];
+    }
+    for (const k of FISH_ORDER) {
+      if (raw.fish && Array.isArray(raw.fish[k])) s.fish[k] = raw.fish[k].filter(Number.isFinite);
+      if (raw.fishLog && raw.fishLog[k]) s.fishLog[k] = { n: raw.fishLog[k].n || 0, best: raw.fishLog[k].best || 0 };
+    }
+    if (!s.canTravel(s.map)) s.map = 0;
     s.oxygen = s.cur('oxygen').sec;
     const sameMap = raw.v === WORLD_VERSION;
     return { state: s, world: sameMap ? raw.world : null, remade: !sameMap };
