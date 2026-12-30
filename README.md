@@ -3,7 +3,11 @@
 브라우저에서 도는 3D 복셀 광산 RPG. 할아버지가 남긴 산골 마을에서 뒷산 광산으로 들어가
 땅속 깊이 내려가며 광석을 캐고, 팔고, 장비를 강화한다.
 
-## 실행
+## 바로 하기
+
+**https://deep-core-snowy.vercel.app** (Vercel 배포, 계정은 Neon Postgres 에 저장)
+
+## 로컬에서 실행
 
 [Node.js](https://nodejs.org) 18 이상이 필요하다. 설치할 패키지는 없다.
 
@@ -30,7 +34,11 @@ node server.js     # 또는 직접 실행 → http://localhost:5173
 
 ## 계정과 저장
 
-- 로그인하면 진행 상황이 서버의 `data/` 폴더에 저장된다 (비밀번호는 scrypt 해시로만 보관).
+- 로그인하면 진행 상황이 서버에 저장된다 (비밀번호는 scrypt 해시로만 보관).
+  - 배포판: Neon Postgres (`lib/pgstore.js`, `api/handler.js`)
+  - 로컬: `data/` 폴더의 JSON 파일 (`server.js`)
+  - 두 쪽 모두 같은 로직(`lib/core.js`)을 쓴다.
+- 메뉴의 **저장 파일로 내보내기 / 가져오기**로 주소가 다른 곳(로컬 ↔ 배포판)끼리 진행 상황을 옮길 수 있다.
 - 게스트로 하면 브라우저(localStorage)에만 저장된다.
 - 예전 버전의 게스트 저장은 지워지지 않고, 처음 로그인할 때 계정으로 옮겨진다.
 - `data/` 는 `.gitignore` 에 있어 저장소에 올라가지 않는다.

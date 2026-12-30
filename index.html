@@ -279,6 +279,11 @@
       <button id="btn-continue" class="primary big wide hidden">이어하기</button>
       <button id="btn-new" class="big wide">새로 시작</button>
       <p class="err" id="play-err"></p>
+      <div style="text-align:center;font-size:13px;color:var(--muted)">
+        <button class="linkbtn" id="btn-export">저장 파일로 내보내기</button> ·
+        <button class="linkbtn" id="btn-import">저장 파일 가져오기</button>
+        <input type="file" id="file-import" accept=".json,application/json" hidden>
+      </div>
       <div style="text-align:center"><button class="linkbtn" id="btn-logout">로그아웃</button></div>
       <div id="menu-loading" class="hidden"><span class="spin"></span>산과 광산을 만드는 중…</div>
     </div>

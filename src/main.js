@@ -210,6 +210,32 @@ async function showPlayBox(msg = '') {
   $('fade').style.opacity = 0;
 })();
 
+// 저장 파일 내보내기/가져오기: 다른 주소(예: 로컬 → 배포 사이트)로 진행 상황을 옮길 때
+$('btn-export').addEventListener('click', () => {
+  if (!savedRaw) { $('play-err').style.color = ''; $('play-err').textContent = '내보낼 저장이 없어요'; return; }
+  const blob = new Blob([JSON.stringify(savedRaw)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `deepcore-save-${savedRaw.day || 1}일차.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+$('btn-import').addEventListener('click', () => $('file-import').click());
+$('file-import').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  let data = null;
+  try { data = JSON.parse(await f.text()); } catch { /* 아래에서 처리 */ }
+  if (!data || typeof data !== 'object' || typeof data.seed !== 'number' || typeof data.gold !== 'number') {
+    $('play-err').style.color = ''; $('play-err').textContent = '딥 코어 저장 파일이 아니에요'; return;
+  }
+  if (savedRaw && !confirm(`지금 저장(${savedRaw.day || 1}일차, ${(savedRaw.gold || 0).toLocaleString()} G)을 가져온 파일(${data.day || 1}일차, ${data.gold.toLocaleString()} G)로 바꿀까요?`)) return;
+  Storage.save(data);
+  await Storage.flush();
+  await showPlayBox('저장 파일을 가져왔어요!');
+});
+
 $('btn-continue').addEventListener('click', () => startGame(false));
 $('btn-new').addEventListener('click', () => {
   if (savedRaw && !confirm('저장된 진행 상황을 지우고 새로 시작할까요?')) return;

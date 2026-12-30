@@ -3,9 +3,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { exec } from 'node:child_process';
+import { handle } from './lib/core.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT) || 5173;
@@ -34,22 +34,32 @@ const SESSIONS = path.join(DATA, 'sessions.json');
 const users = readJson(USERS, {});       // 아이디 → { salt, hash, created }
 const sessions = readJson(SESSIONS, {}); // 토큰 → { user, created }
 
-const NAME_RE = /^[A-Za-z0-9가-힣_]{2,16}$/;
 const saveFile = user => path.join(SAVES, `${Buffer.from(user).toString('hex')}.json`);
-const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 
-function newSession(user) {
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions[token] = { user, created: Date.now() };
-  writeJson(SESSIONS, sessions);
-  return token;
-}
-
-function authUser(req) {
-  const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization || '');
-  const s = m && sessions[m[1]];
-  return s && users[s.user] ? { user: s.user, token: m[1] } : null;
-}
+// 로컬용 저장소: data/ 폴더의 JSON 파일 (Vercel 에서는 lib/pgstore.js 를 쓴다)
+const attempts = new Map();
+const fileStore = {
+  async getUser(name) { return users[name] || null; },
+  async createUser(name, rec) {
+    if (users[name]) return false;
+    users[name] = rec;
+    writeJson(USERS, users);
+    return true;
+  },
+  async getSession(token) { const s = sessions[token]; return s && users[s.user] ? s.user : null; },
+  async setSession(token, user) { sessions[token] = { user, created: Date.now() }; writeJson(SESSIONS, sessions); },
+  async delSession(token) { delete sessions[token]; writeJson(SESSIONS, sessions); },
+  async getSave(name) { return readJson(saveFile(name), null); },
+  async putSave(name, save) { writeJson(saveFile(name), save); },
+  async delSave(name) { fs.rmSync(saveFile(name), { force: true }); },
+  async hit(key) {
+    const now = Date.now();
+    const list = (attempts.get(key) || []).filter(t => now - t < 60000);
+    list.push(now);
+    attempts.set(key, list);
+    return list.length;
+  },
+};
 
 function readBody(req, limit = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
@@ -73,63 +83,14 @@ const send = (res, code, obj) => {
   res.end(JSON.stringify(obj));
 };
 
-// 로그인 시도 제한 (아이디별, 1분에 10번)
-const attempts = new Map();
-function tooMany(key) {
-  const now = Date.now();
-  const list = (attempts.get(key) || []).filter(t => now - t < 60000);
-  list.push(now);
-  attempts.set(key, list);
-  return list.length > 10;
-}
-
 async function handleApi(req, res, p) {
-  try {
-    if (p === '/api/health') return send(res, 200, { ok: true, game: 'deep-core' });
-    if (p === '/api/register' && req.method === 'POST') {
-      const { user, password } = await readBody(req);
-      if (typeof user !== 'string' || !NAME_RE.test(user)) return send(res, 400, { error: '아이디는 2~16자의 한글, 영문, 숫자, _ 만 쓸 수 있어요' });
-      if (typeof password !== 'string' || password.length < 4 || password.length > 100) return send(res, 400, { error: '비밀번호는 4자 이상이어야 해요' });
-      if (users[user]) return send(res, 409, { error: '이미 있는 아이디예요' });
-      const salt = crypto.randomBytes(16).toString('hex');
-      users[user] = { salt, hash: hashPw(password, salt), created: Date.now() };
-      writeJson(USERS, users);
-      return send(res, 200, { user, token: newSession(user) });
-    }
-    if (p === '/api/login' && req.method === 'POST') {
-      const { user, password } = await readBody(req);
-      if (typeof user !== 'string' || typeof password !== 'string') return send(res, 400, { error: '아이디와 비밀번호를 입력해 주세요' });
-      if (tooMany(user)) return send(res, 429, { error: '시도가 너무 많아요. 잠시 후 다시 해 주세요' });
-      const u = users[user];
-      const ok = u && crypto.timingSafeEqual(Buffer.from(hashPw(password, u.salt), 'hex'), Buffer.from(u.hash, 'hex'));
-      if (!ok) return send(res, 401, { error: '아이디 또는 비밀번호가 틀렸어요' });
-      return send(res, 200, { user, token: newSession(user) });
-    }
-
-    const a = authUser(req);
-    if (!a) return send(res, 401, { error: '다시 로그인해 주세요' });
-
-    if (p === '/api/me' && req.method === 'GET') return send(res, 200, { user: a.user });
-    if (p === '/api/logout' && req.method === 'POST') {
-      delete sessions[a.token];
-      writeJson(SESSIONS, sessions);
-      return send(res, 200, { ok: true });
-    }
-    if (p === '/api/save') {
-      const file = saveFile(a.user);
-      if (req.method === 'GET') return send(res, 200, { save: readJson(file, null) });
-      if (req.method === 'PUT') {
-        const { save } = await readBody(req);
-        if (!save || typeof save !== 'object') return send(res, 400, { error: '저장 데이터가 없어요' });
-        writeJson(file, save);
-        return send(res, 200, { ok: true });
-      }
-      if (req.method === 'DELETE') { fs.rmSync(file, { force: true }); return send(res, 200, { ok: true }); }
-    }
-    return send(res, 404, { error: 'not found' });
-  } catch (e) {
-    return send(res, 400, { error: e.message === 'too big' ? '저장 데이터가 너무 커요' : '잘못된 요청이에요' });
+  let body = null;
+  if (req.method === 'POST' || req.method === 'PUT') {
+    try { body = await readBody(req); }
+    catch (e) { return send(res, 400, { error: e.message === 'too big' ? '저장 데이터가 너무 커요' : '잘못된 요청이에요' }); }
   }
+  const r = await handle(fileStore, { method: req.method, route: p.slice('/api/'.length), headers: req.headers, body });
+  send(res, r.status, r.body);
 }
 
 const server = http.createServer((req, res) => {
@@ -139,7 +100,7 @@ const server = http.createServer((req, res) => {
   if (p === '/') p = '/index.html';
   const file = path.join(root, p);
   // 데이터 폴더와 숨김 파일은 내보내지 않는다
-  if (!file.startsWith(root + path.sep) || file.startsWith(DATA) || p.split('/').some(s => s.startsWith('.'))) { res.writeHead(403); res.end(); return; }
+  if (!file.startsWith(root + path.sep) || file.startsWith(DATA) || /^\/(lib|api|node_modules)\//.test(p) || p.split('/').some(s => s.startsWith('.'))) { res.writeHead(403); res.end(); return; }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
