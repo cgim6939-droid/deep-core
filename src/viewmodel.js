@@ -43,6 +43,26 @@ const TIERS = [
   { kind: 'laser', body: '#e8ecf2', glow: '#4af0ff' },
 ];
 
+const smooth = t => t * t * (3 - 2 * t);
+// 곡괭이 휘두르기 곡선 (p: 0~1)
+function pickCurve(p) {
+  let lift = 0, strike = 0, shake = 0;
+  if (p < 0.38) {                       // 천천히 들어올림
+    lift = smooth(p / 0.38);
+  } else if (p < 0.52) {                // 가속하며 내려찍기
+    const t = (p - 0.38) / 0.14;
+    lift = 1 - t;
+    strike = t * t;
+  } else if (p < 0.64) {                // 박힌 채 멈춤 + 충격 떨림
+    const t = (p - 0.52) / 0.12;
+    strike = 1;
+    shake = Math.sin(t * Math.PI * 3) * (1 - t);
+  } else {                              // 제자리로 돌아옴
+    strike = 1 - smooth((p - 0.64) / 0.36);
+  }
+  return { lift, strike, shake };
+}
+
 export class ViewModel {
   constructor(renderer) {
     this.scene = new THREE.Scene();
@@ -330,16 +350,18 @@ export class ViewModel {
     let rx = b.rx, ry = b.ry, rz = b.rz, px = bobX, py = bobY - (1 - sw) * 0.35, pz = 0;
     if (mining) this.swinging = Math.min(1, this.swinging + dt * 8); else this.swinging = Math.max(0, this.swinging - dt * 5);
 
+    let chop = 0; // 곡괭이 날의 평면(로컬 Z축) 회전: +면 날 끝이 조준점 쪽으로 내려찍힘
     if (u.swingAxis === 'pick') {
-      if (mining || this.swing > 0) this.swing = (this.swing + dt * 3.2 * Math.min(2, speed)) % 1;
-      if (!mining && this.swing > 0.95) this.swing = 0;
-      const p = this.swing;
-      const a = p < 0.3 ? Math.sin(p / 0.3 * Math.PI / 2) : Math.cos((p - 0.3) / 0.7 * Math.PI / 2);
+      // 한 번 휘두르기 = 들어올리기 → 빠르게 내려찍기 → 박힌 채 잠깐 멈춤 → 제자리로
+      if (mining || this.swing > 0) this.swing += dt * 2.1 * Math.min(2, speed);
+      if (this.swing >= 1) this.swing = mining ? this.swing % 1 : 0;
       const k = this.swinging;
-      rx -= a * 1.15 * k;
-      rz -= a * 0.25 * k;
-      py -= a * 0.06 * k;
-      pz -= a * 0.12 * k;
+      const { lift, strike, shake } = pickCurve(this.swing);
+      chop = (strike * 0.3 - lift * 0.4) * k;
+      rx += (lift * 0.3 - strike * 0.1) * k;     // 들 때 젖히고, 찍을 때 앞으로
+      px += (lift * 0.02 - strike * 0.12) * k;   // 찍을 때 날 끝이 조준점으로
+      py += (lift * 0.1 + strike * 0.24) * k + shake * 0.012 * k;
+      pz += (lift * 0.03 - strike * 0.18) * k;
     } else if (u.swingAxis === 'drill') {
       this.spin += dt * (mining ? 40 : 2);
       u.bit.rotation.z = this.spin;
@@ -362,6 +384,7 @@ export class ViewModel {
       }
     }
     c.rotation.set(rx, ry, rz);
+    if (chop) c.rotateZ(chop);
     c.position.set(px, py, pz);
   }
 }
