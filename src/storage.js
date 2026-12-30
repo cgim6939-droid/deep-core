@@ -13,14 +13,20 @@ const ls = {
 };
 const parse = s => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 
+// 계정 서버: 어디서 열든(배포 사이트, start.bat, Live Server …) 온라인 계정 서버를 함께 쓴다.
+// 인터넷이 안 되면 같은 주소의 로컬 서버(start.bat)를 쓴다.
+const ONLINE = 'https://deep-core-snowy.vercel.app';
+let BASE = location.origin === ONLINE ? '' : ONLINE;
+
 async function api(path, { method = 'GET', body, token } = {}) {
+  path = BASE + path;
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   let res;
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new Error('서버에 연결할 수 없어요. start.bat 으로 실행했는지 확인해 주세요.');
+    throw new Error('계정 서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.');
   }
   const data = await res.json().catch(() => null);
   // 응답이 JSON 이 아니면 딥 코어 서버가 아닌 곳(Live Server, 다른 게임 서버 등)에서 열린 것
@@ -29,15 +35,21 @@ async function api(path, { method = 'GET', body, token } = {}) {
   return data;
 }
 
-const NOT_GAME_SERVER = '딥 코어 게임 서버로 열리지 않았어요. 폴더의 start.bat 을 실행해서 열린 주소로 들어와 주세요.';
+const NOT_GAME_SERVER = '계정 서버 응답이 이상해요. 잠시 후 다시 해 주세요.';
 
-// 로그인 기능을 쓸 수 있는 서버인지 확인
-export async function checkServer() {
+async function healthy(base) {
   try {
-    const r = await fetch('/api/health', { cache: 'no-store' });
+    const r = await fetch(base + '/api/health', { cache: 'no-store' });
     const d = await r.json();
-    return d && d.game === 'deep-core';
+    return !!d && d.game === 'deep-core';
   } catch { return false; }
+}
+
+// 로그인 기능을 쓸 수 있는 계정 서버를 고른다 (온라인 우선, 안 되면 로컬)
+export async function checkServer() {
+  if (await healthy(ONLINE === location.origin ? '' : ONLINE)) { BASE = ONLINE === location.origin ? '' : ONLINE; return true; }
+  if (await healthy('')) { BASE = ''; return true; }
+  return false;
 }
 
 export const Storage = {

@@ -201,7 +201,7 @@ async function showPlayBox(msg = '') {
   const ok = await checkServer();
   if (!ok) {
     // 게임 서버 없이 열렸으면 로그인은 막고 게스트만 허용
-    $('auth-err').textContent = '지금은 로그인할 수 없어요: start.bat 으로 실행해야 계정 기능이 켜져요. (게스트로는 플레이 가능)';
+    $('auth-err').textContent = '계정 서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요. (게스트로는 플레이 가능)';
     $('btn-auth').disabled = true;
     $('tab-login').disabled = $('tab-register').disabled = true;
   }

@@ -38,6 +38,7 @@ node server.js     # 또는 직접 실행 → http://localhost:5173
   - 배포판: Neon Postgres (`lib/pgstore.js`, `api/handler.js`)
   - 로컬: `data/` 폴더의 JSON 파일 (`server.js`)
   - 두 쪽 모두 같은 로직(`lib/core.js`)을 쓴다.
+  - 게임을 어디서 열든(배포 사이트, `start.bat`, 다른 정적 서버) 온라인 계정 서버를 함께 쓰므로 계정이 하나로 이어진다. 인터넷이 안 될 때만 `start.bat` 로컬 서버로 로그인한다.
 - 메뉴의 **저장 파일로 내보내기 / 가져오기**로 주소가 다른 곳(로컬 ↔ 배포판)끼리 진행 상황을 옮길 수 있다.
 - 게스트로 하면 브라우저(localStorage)에만 저장된다.
 - 예전 버전의 게스트 저장은 지워지지 않고, 처음 로그인할 때 계정으로 옮겨진다.
